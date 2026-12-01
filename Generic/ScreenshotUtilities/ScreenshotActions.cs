@@ -1,4 +1,6 @@
 ﻿using KNARZhelper;
+using KNARZhelper.Controls;
+using KNARZhelper.FilesCommon;
 using KNARZhelper.MetadataCommon.DatabaseObjectTypes;
 using KNARZhelper.ScreenshotsCommon;
 using KNARZhelper.ScreenshotsCommon.Models;
@@ -19,7 +21,6 @@ namespace ScreenshotUtilities
     public enum ActionModifierType
     {
         None,
-        Download,
         RefreshScreenshots,
         RefreshThumbnails,
         Reset,
@@ -43,16 +44,12 @@ namespace ScreenshotUtilities
 
                 switch (actionModifier)
                 {
-                    case ActionModifierType.Download:
-                        RunForGame(game, plugin, token => DownloadScreenshotsAsync(game, plugin, providerId, token));
-                        break;
-
                     case ActionModifierType.RefreshScreenshots:
                         RunForGame(game, plugin, token => GetScreenshotsAsync(game, plugin, true, providerId, token));
                         break;
 
                     case ActionModifierType.RefreshThumbnails:
-                        RunForGame(game, plugin, token => RefreshThumbnailsAsync(game, plugin, providerId, token));
+                        RunForGame(game, plugin, token => RefreshThumbnailsAsync(game, plugin, providerId, token), clearImageCache: true);
                         break;
 
                     case ActionModifierType.Reset:
@@ -91,11 +88,6 @@ namespace ScreenshotUtilities
 
                 switch (actionModifier)
                 {
-                    case ActionModifierType.Download:
-                        progressMessage = ResourceProvider.GetString("LOCScreenshotUtilitiesProgressDownload");
-                        resultMessage = "LOCScreenshotUtilitiesResultDownload";
-                        break;
-
                     case ActionModifierType.RefreshScreenshots:
                         progressMessage = ResourceProvider.GetString("LOCScreenshotUtilitiesProgressRefreshScreenshots");
                         resultMessage = "LOCScreenshotUtilitiesResultRefreshScreenshots";
@@ -162,14 +154,6 @@ namespace ScreenshotUtilities
 
                                 switch (actionModifier)
                                 {
-                                    case ActionModifierType.Download:
-                                        if (AsyncHelper.RunSync(async () => await DownloadScreenshotsAsync(game, plugin, providerId, cancellationToken)))
-                                        {
-                                            gamesAffected++;
-                                        }
-
-                                        break;
-
                                     case ActionModifierType.RefreshScreenshots:
                                         if (AsyncHelper.RunSync(async () => await GetScreenshotsAsync(game, plugin, !onNewGames, providerId, cancellationToken)))
                                         {
@@ -217,6 +201,20 @@ namespace ScreenshotUtilities
                             Log.Error(ex);
                         }
 
+                        // Rebuilt thumbnails keep their paths, so drop the old bitmaps before any of these games is shown again.
+                        // Own try: it also runs after a cancel, since the games refreshed until then were rebuilt.
+                        try
+                        {
+                            if (actionModifier == ActionModifierType.RefreshThumbnails && gamesAffected > 0)
+                            {
+                                API.Instance.MainView.UIDispatcher.Invoke(() => LocalFileImageConverter.ClearCachedImages());
+                            }
+                        }
+                        catch (Exception ex)
+                        {
+                            Log.Error(ex);
+                        }
+
                         // Bulk work never touches the display: the open game gets one reload job instead.
                         var openGame = games.FirstOrDefault(g => g.Id == plugin.JobRunner.OpenGameId);
 
@@ -238,13 +236,6 @@ namespace ScreenshotUtilities
             {
                 Cursor.Current = Cursors.Default;
             }
-        }
-
-        internal static async Task<bool> DownloadScreenshotsAsync(Game game, ScreenshotUtilities plugin, Guid providerGuid, CancellationToken cancellationToken)
-        {
-            var groups = new ScreenshotGroups(plugin.GetPluginUserDataPath(), game.Id);
-
-            return await groups.DownloadAllAsync(plugin.Settings.Settings.ThumbnailHeight, new HashSet<Guid> { providerGuid }, cancellationToken);
         }
 
         internal static async Task<bool> GetScreenshotsAsync(Game game, ScreenshotUtilities plugin, bool forceUpdate, Guid providerId, CancellationToken cancellationToken)
@@ -391,7 +382,8 @@ namespace ScreenshotUtilities
 
         /// <param name="refreshControl">False for work that must not touch the display (bulk actions).
         /// Otherwise the groups are shown only if the game is still open (see <see cref="ScreenshotUtilities.ApplyGroups"/>).</param>
-        internal static async Task PrepareScreenshotsAsync(Game game, ScreenshotUtilities plugin, bool getFromSource, bool refreshControl, CancellationToken cancellationToken)
+        /// <param name="clearImageCache">Passed on to <see cref="ScreenshotUtilities.ApplyGroups"/>.</param>
+        internal static async Task PrepareScreenshotsAsync(Game game, ScreenshotUtilities plugin, bool getFromSource, bool refreshControl, CancellationToken cancellationToken, bool clearImageCache = false)
         {
             try
             {
@@ -418,55 +410,38 @@ namespace ScreenshotUtilities
                     // Still applied, so a Reset or Ignore of the open game empties the display.
                     if (refreshControl)
                     {
-                        plugin.ApplyGroups(game.Id, groups, cancellationToken);
+                        plugin.ApplyGroups(game.Id, groups, cancellationToken, clearImageCache);
                     }
 
                     return;
                 }
 
-                var providersToDownload = plugin.ScreenshotProviders
-                    .Where(p => plugin.Settings.Settings.ProviderSettings[p.ProviderName].DownloadAutomatically
-                        && plugin.ScreenshotProviders.Any(sp => sp.Id == p.Id && !sp.IsLocalProvider))
-                    .Select(p => p.Id)
-                    .ToHashSet();
+                // Web groups: cache thumbnails, clear legacy downloads, one save per changed group.
+                await groups.CacheThumbnailsAsync(plugin.Settings.Settings.ThumbnailHeight, FileDownloader.Instance(), cancellationToken);
 
-                if (providersToDownload.Count > 0)
+                var localProviderIds = plugin.ScreenshotProviders.Where(p => p.IsLocalProvider).Select(p => p.Id).ToHashSet();
+
+                foreach (var group in groups.Where(g => localProviderIds.Contains(g.Provider.Id)))
                 {
-                    if (plugin.Settings.Settings.Debug)
+                    try
                     {
-                        API.Instance.MainView.UIDispatcher.Invoke(() => Log.Debug($"PrepareScreenshots {game.Name}: Downloading"));
-                    }
-
-                    if (((plugin.Settings.Settings.DownloadFilter.Count == 0)
-                        || plugin.Settings.Settings.DownloadFilter.Any(f => f.ExistsInGame(game)))
-                        && !groups.IsEverythingDownloaded)
-                    {
-                        await groups.DownloadAllAsync(plugin.Settings.Settings.ThumbnailHeight, providersToDownload, cancellationToken);
-                    }
-                }
-
-                var providersToCreateThumbnails = plugin.ScreenshotProviders
-                    .Where(p => plugin.Settings.Settings.ProviderSettings[p.ProviderName].AlwaysCreateThumbnails && !plugin.Settings.Settings.ProviderSettings[p.ProviderName].DownloadAutomatically)
-                    .Select(p => p.Id)
-                    .ToHashSet();
-
-                if (providersToCreateThumbnails.Count > 0)
-                {
-                    if (plugin.Settings.Settings.Debug)
-                    {
-                        API.Instance.MainView.UIDispatcher.Invoke(() => Log.Debug($"PrepareScreenshots {game.Name}: Creating thumbnails"));
-                    }
-
-                    foreach (var group in groups)
-                    {
-                        if (providersToCreateThumbnails.Contains(group.Provider.Id))
+                        if (await group.RefreshThumbnailsAsync(plugin.Settings.Settings.ThumbnailHeight, false, cancellationToken))
                         {
-                            await group.RefreshThumbnailsAsync(plugin.Settings.Settings.ThumbnailHeight, false, true, cancellationToken);
+                            group.Save(cancellationToken);
                         }
                     }
+                    catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                    {
+                        throw;
+                    }
+                    catch (Exception ex)
+                    {
+                        // One failing group must not stop the others.
+                        Log.Error(ex, $"Error building thumbnails for {group.FileName}");
+                    }
                 }
 
-                // Don't clean up files after a cancelled download or thumbnail run.
+                // Don't clean up files after a cancelled thumbnail run.
                 cancellationToken.ThrowIfCancellationRequested();
 
                 groups.DeleteOrphanedFiles();
@@ -498,7 +473,7 @@ namespace ScreenshotUtilities
 
                 if (refreshControl)
                 {
-                    plugin.ApplyGroups(game.Id, groups, cancellationToken);
+                    plugin.ApplyGroups(game.Id, groups, cancellationToken, clearImageCache);
                 }
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -513,12 +488,25 @@ namespace ScreenshotUtilities
 
         internal static async Task<bool> RefreshThumbnailsAsync(Game game, ScreenshotUtilities plugin, Guid providerId, CancellationToken cancellationToken)
         {
-            var groups = new ScreenshotGroups(plugin.GetPluginUserDataPath(), game.Id);
+            try
+            {
+                var groups = new ScreenshotGroups(plugin.GetPluginUserDataPath(), game.Id);
 
-            return await groups.RefreshAllThumbnailsAsync(plugin.Settings.Settings.ThumbnailHeight,
-                providerId,
-                plugin.Settings.Settings.ProviderSettings[plugin.ScreenshotProviders.First(p => p.Id == providerId).ProviderName].AlwaysCreateThumbnails,
-                cancellationToken);
+                return await groups.RefreshAllThumbnailsAsync(plugin.Settings.Settings.ThumbnailHeight,
+                    providerId,
+                    FileDownloader.Instance(),
+                    cancellationToken);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                // Logged per game, so a bulk refresh continues with the next one.
+                Log.Error(ex, $"Error refreshing thumbnails for {game.Name}");
+                return false;
+            }
         }
 
         internal static bool ResetScreenshots(Game game, Guid providerId = default) => ScreenshotHelper.RemoveScreenshots(game, true, providerId);
@@ -527,15 +515,15 @@ namespace ScreenshotUtilities
         /// Runs the action for the game, then reloads its screenshots. For the open game this is a
         /// queued job that ends with the display update. Other games run at once without display.
         /// </summary>
-        internal static void RunForGame(Game game, ScreenshotUtilities plugin, Func<CancellationToken, Task> action)
+        internal static void RunForGame(Game game, ScreenshotUtilities plugin, Func<CancellationToken, Task> action, bool clearImageCache = false)
         {
             if (!plugin.JobRunner.EnqueueIfOpen(game.Id, async token =>
                 {
                     await action(token);
-                    await PrepareScreenshotsAsync(game, plugin, true, true, token);
+                    await PrepareScreenshotsAsync(game, plugin, true, true, token, clearImageCache);
                 }))
             {
-                _ = RunDirectAsync(game, plugin, action);
+                _ = RunDirectAsync(game, plugin, action, clearImageCache);
             }
         }
 
@@ -584,12 +572,18 @@ namespace ScreenshotUtilities
             }
         }
 
-        private static async Task RunDirectAsync(Game game, ScreenshotUtilities plugin, Func<CancellationToken, Task> action)
+        private static async Task RunDirectAsync(Game game, ScreenshotUtilities plugin, Func<CancellationToken, Task> action, bool clearImageCache)
         {
             try
             {
                 await action(CancellationToken.None);
                 await PrepareScreenshotsAsync(game, plugin, true, false, CancellationToken.None);
+
+                // No display update here, so the rebuilt thumbnails' old bitmaps are dropped directly.
+                if (clearImageCache)
+                {
+                    API.Instance.MainView.UIDispatcher.Invoke(() => LocalFileImageConverter.ClearCachedImages());
+                }
             }
             catch (Exception ex)
             {

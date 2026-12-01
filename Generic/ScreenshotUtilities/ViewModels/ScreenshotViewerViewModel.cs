@@ -172,9 +172,8 @@ namespace ScreenshotUtilities.ViewModels
                 return;
             }
 
-            if ((!SelectedGroup.SelectedScreenshot.CanBeOpened)
-                && (string.IsNullOrEmpty(SelectedGroup.BasePath)
-                    || !await SelectedGroup.SelectedScreenshot.DownloadAsync(SelectedGroup.BasePath)))
+            // shortcut: web screenshots do nothing until the live fetch replaces the download (S-03).
+            if (!SelectedGroup.SelectedScreenshot.CanBeOpened)
             {
                 return;
             }

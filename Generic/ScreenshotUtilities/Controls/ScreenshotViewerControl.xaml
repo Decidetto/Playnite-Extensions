@@ -87,25 +87,48 @@
                     </ListBox.ItemsPanel>
                     <ListBox.ItemTemplate>
                         <DataTemplate>
-                            <Image Source="{Binding DisplayThumbnail, Converter={StaticResource LocalFileImageConverter}}"
-                                   RenderOptions.BitmapScalingMode="Fant"
-                                   Stretch="Uniform"
-                                   Margin="2"
-                                   Height="{Binding RelativeSource={RelativeSource AncestorType={x:Type ListBox}}, Path=DataContext.ThumbnailHeight}">
-                                <Image.Style>
-                                    <Style TargetType="Image">
-                                        <Setter Property="ToolTip"
-                                                Value="{Binding Name}" />
-                                        <Style.Triggers>
-                                            <DataTrigger Binding="{Binding Name}"
-                                                         Value="">
-                                                <Setter Property="ToolTip"
-                                                        Value="{x:Null}" />
-                                            </DataTrigger>
-                                        </Style.Triggers>
-                                    </Style>
-                                </Image.Style>
-                            </Image>
+                            <Grid>
+                                <TextBlock Text="&#xef4b;"
+                                           FontFamily="{DynamicResource FontIcoFont}"
+                                           FontSize="20"
+                                           TextAlignment="Center"
+                                           VerticalAlignment="Center"
+                                           Margin="2"
+                                           Width="{Binding RelativeSource={RelativeSource AncestorType={x:Type ListBox}}, Path=DataContext.ThumbnailHeight}">
+                                    <TextBlock.Style>
+                                        <Style TargetType="TextBlock">
+                                            <Setter Property="Visibility"
+                                                    Value="Collapsed" />
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding DisplayThumbnail}"
+                                                             Value="{x:Null}">
+                                                    <Setter Property="Visibility"
+                                                            Value="Visible" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </TextBlock.Style>
+                                </TextBlock>
+                                <Image Source="{Binding DisplayThumbnail, Converter={StaticResource LocalFileImageConverter}}"
+                                       RenderOptions.BitmapScalingMode="Fant"
+                                       Stretch="Uniform"
+                                       Margin="2"
+                                       Height="{Binding RelativeSource={RelativeSource AncestorType={x:Type ListBox}}, Path=DataContext.ThumbnailHeight}">
+                                    <Image.Style>
+                                        <Style TargetType="Image">
+                                            <Setter Property="ToolTip"
+                                                    Value="{Binding Name}" />
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding Name}"
+                                                             Value="">
+                                                    <Setter Property="ToolTip"
+                                                            Value="{x:Null}" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </Image.Style>
+                                </Image>
+                            </Grid>
                         </DataTemplate>
                     </ListBox.ItemTemplate>
                     <i:Interaction.Behaviors>
@@ -117,11 +140,43 @@
             <knarzHelperControls:AspectRatioLayoutDecorator AspectRatio="{Binding AspectRatio}"
                                                             DockPanel.Dock="Top"
                                                             Margin="0, 10">
-                <Grid>
-                    <Image Source="{Binding SelectedGroup.SelectedScreenshot.DisplayPath, Converter={StaticResource LocalFileImageConverter}}"
+                <!-- The click surface is the Grid, so the preview stays clickable without an image (no cached thumbnail). -->
+                <Grid Background="Transparent"
+                      Cursor="Hand">
+                    <Grid.InputBindings>
+                        <MouseBinding Gesture="LeftClick"
+                                      Command="{Binding OpenInFullScreenCommand}" />
+                    </Grid.InputBindings>
+                    <Grid.ContextMenu>
+                        <ContextMenu DataContext="{Binding Path=PlacementTarget, RelativeSource={RelativeSource Self}}">
+                            <MenuItem Header="{DynamicResource LOCScreenshotUtilitiesMenuOpenInFullScreen}"
+                                      Command="{Binding DataContext.OpenInFullScreenCommand}" />
+                            <MenuItem Header="{DynamicResource LOCScreenshotUtilitiesMenuCopyToClipboard}"
+                                      Command="{Binding DataContext.CopyToClipboardCommand}"
+                                      Visibility="{Binding DataContext.SelectedGroup.SelectedScreenshot.CanBeOpened, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                            <MenuItem Header="{DynamicResource LOCScreenshotUtilitiesMenuOpenInAssociatedApplication}"
+                                      Command="{Binding DataContext.OpenInAssociatedApplicationCommand}"
+                                      Visibility="{Binding DataContext.SelectedGroup.SelectedScreenshot.CanBeOpened, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                            <MenuItem Header="{DynamicResource LOCScreenshotUtilitiesMenuOpenContainingFolder}"
+                                      Command="{Binding DataContext.OpenContainingFolderCommand}" />
+                            <MenuItem Header="{DynamicResource LOCScreenshotUtilitiesMenuOpenInBrowser}"
+                                      Command="{Binding DataContext.OpenInBrowserCommand}"
+                                      Visibility="{Binding DataContext.SelectedGroup.SelectedScreenshot.PathIsUrl, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                            <Separator />
+                            <MenuItem Header="{DynamicResource LOCScreenshotUtilitiesMenuSetAsBackground}"
+                                      Command="{Binding DataContext.SetAsBackgroundCommand}" />
+                            <MenuItem Header="{DynamicResource LOCScreenshotUtilitiesMenuSetAsCover}"
+                                      Command="{Binding DataContext.SetAsCoverCommand}" />
+                            <MenuItem Header="{DynamicResource LOCScreenshotUtilitiesMenuSetAsIcon}"
+                                      Command="{Binding DataContext.SetAsIconCommand}" />
+                            <MenuItem Header="{DynamicResource LOCScreenshotUtilitiesMenuSetAsLogo}"
+                                      Command="{Binding DataContext.SetAsLogoCommand}"
+                                      Visibility="{Binding DataContext.SetAsLogoVisibility}" />
+                        </ContextMenu>
+                    </Grid.ContextMenu>
+                    <Image Source="{Binding SelectedGroup.SelectedScreenshot.PreviewPath, Converter={StaticResource LocalFileImageConverter}}"
                            RenderOptions.BitmapScalingMode="Fant"
-                           Stretch="Uniform"
-                           Cursor="Hand">
+                           Stretch="Uniform">
                         <Image.Style>
                             <Style TargetType="Image">
                                 <Setter Property="Visibility"
@@ -135,53 +190,24 @@
                                 </Style.Triggers>
                             </Style>
                         </Image.Style>
-                        <Image.InputBindings>
-                            <MouseBinding Gesture="LeftClick"
-                                          Command="{Binding OpenInFullScreenCommand}" />
-                        </Image.InputBindings>
-                        <Image.ContextMenu>
-                            <ContextMenu DataContext="{Binding Path=PlacementTarget, RelativeSource={RelativeSource Self}}">
-                                <MenuItem Header="{DynamicResource LOCScreenshotUtilitiesMenuOpenInFullScreen}"
-                                          Command="{Binding DataContext.OpenInFullScreenCommand}" />
-                                <MenuItem Header="{DynamicResource LOCScreenshotUtilitiesMenuCopyToClipboard}"
-                                          Command="{Binding DataContext.CopyToClipboardCommand}"
-                                          Visibility="{Binding DataContext.SelectedGroup.SelectedScreenshot.CanBeOpened, Converter={StaticResource BooleanToVisibilityConverter}}" />
-                                <MenuItem Header="{DynamicResource LOCScreenshotUtilitiesMenuOpenInAssociatedApplication}"
-                                          Command="{Binding DataContext.OpenInAssociatedApplicationCommand}"
-                                          Visibility="{Binding DataContext.SelectedGroup.SelectedScreenshot.CanBeOpened, Converter={StaticResource BooleanToVisibilityConverter}}" />
-                                <MenuItem Header="{DynamicResource LOCScreenshotUtilitiesMenuOpenContainingFolder}"
-                                          Command="{Binding DataContext.OpenContainingFolderCommand}" />
-                                <MenuItem Header="{DynamicResource LOCScreenshotUtilitiesMenuOpenInBrowser}"
-                                          Command="{Binding DataContext.OpenInBrowserCommand}"
-                                          Visibility="{Binding DataContext.SelectedGroup.SelectedScreenshot.PathIsUrl, Converter={StaticResource BooleanToVisibilityConverter}}" />
-                                <Separator />
-                                <MenuItem Header="{DynamicResource LOCScreenshotUtilitiesMenuSetAsBackground}"
-                                          Command="{Binding DataContext.SetAsBackgroundCommand}" />
-                                <MenuItem Header="{DynamicResource LOCScreenshotUtilitiesMenuSetAsCover}"
-                                          Command="{Binding DataContext.SetAsCoverCommand}" />
-                                <MenuItem Header="{DynamicResource LOCScreenshotUtilitiesMenuSetAsIcon}"
-                                          Command="{Binding DataContext.SetAsIconCommand}" />
-                                <MenuItem Header="{DynamicResource LOCScreenshotUtilitiesMenuSetAsLogo}"
-                                          Command="{Binding DataContext.SetAsLogoCommand}"
-                                          Visibility="{Binding DataContext.SetAsLogoVisibility}" />
-                            </ContextMenu>
-                        </Image.ContextMenu>
                     </Image>
                     <MediaElement x:Name="mediaElement"
-                                  Source="{Binding SelectedGroup.SelectedScreenshot.VideoPath}"
                                   LoadedBehavior="Play"
                                   UnloadedBehavior="Manual"
                                   Stretch="Uniform"
                                   Margin="0">
                         <MediaElement.Style>
+                            <!-- Source is set only for local videos, so a web video URL never reaches the MediaElement. -->
                             <Style TargetType="MediaElement">
                                 <Setter Property="Visibility"
-                                        Value="Visible" />
+                                        Value="Collapsed" />
                                 <Style.Triggers>
                                     <DataTrigger Binding="{Binding SelectedGroup.SelectedScreenshot.IsVideo}"
-                                                 Value="False">
+                                                 Value="True">
                                         <Setter Property="Visibility"
-                                                Value="Collapsed" />
+                                                Value="Visible" />
+                                        <Setter Property="Source"
+                                                Value="{Binding SelectedGroup.SelectedScreenshot.VideoPath}" />
                                     </DataTrigger>
                                 </Style.Triggers>
                             </Style>

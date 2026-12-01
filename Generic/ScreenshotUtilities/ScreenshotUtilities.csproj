@@ -139,9 +139,6 @@
     <Compile Include="..\..\KNARZhelper\KNARZhelper\MetadataCommon\DatabaseObjectTypes\IValueType.cs">
       <Link>Shared\MetadataCommon\DatabaseObjectTypes\IValueType.cs</Link>
     </Compile>
-    <Compile Include="..\..\KNARZhelper\KNARZhelper\MetadataCommon\DatabaseObjectTypes\TypeCategory.cs">
-      <Link>Shared\MetadataCommon\DatabaseObjectTypes\TypeCategory.cs</Link>
-    </Compile>
     <Compile Include="..\..\KNARZhelper\KNARZhelper\MetadataCommon\DatabaseObjectTypes\TypeTag.cs">
       <Link>Shared\MetadataCommon\DatabaseObjectTypes\TypeTag.cs</Link>
     </Compile>
@@ -203,7 +200,6 @@
     <Compile Include="Controls\ScreenshotViewerControl.xaml.cs">
       <DependentUpon>ScreenshotViewerControl.xaml</DependentUpon>
     </Compile>
-    <Compile Include="Models\MetadataObject.cs" />
     <Compile Include="Models\ProviderSettings.cs" />
     <Compile Include="Models\ScreenshotProviderPlugin.cs" />
     <Compile Include="Models\Settings.cs" />

@@ -55,7 +55,6 @@ namespace ScreenshotUtilities
             var iconResourcesToAdd = new Dictionary<string, string>
             {
                 { "suShowScreenshotsIcon", "\xef4b" },
-                { "suDownloadIcon", "\xef08" },
                 { "suIgnoreIcon", "\xefa9" },
                 { "suRefreshIcon", "\xefd1" },
                 { "suFetchIcon", "\xefbe" },
@@ -88,12 +87,19 @@ namespace ScreenshotUtilities
         /// Shows the groups if their game is still open. Runs on the UI thread, so a selection
         /// change can't come between the check and the write.
         /// </summary>
-        internal void ApplyGroups(Guid gameId, ScreenshotGroups groups, CancellationToken cancellationToken)
+        /// <param name="clearImageCache">True after rebuilt thumbnails, which keep their paths, so
+        /// the image converter doesn't show the old bitmaps.</param>
+        internal void ApplyGroups(Guid gameId, ScreenshotGroups groups, CancellationToken cancellationToken, bool clearImageCache = false)
             => API.Instance.MainView.UIDispatcher.Invoke(() =>
             {
                 if (!JobRunner.IsOpen(gameId, cancellationToken))
                 {
                     return;
+                }
+
+                if (clearImageCache)
+                {
+                    LocalFileImageConverter.ClearCachedImages();
                 }
 
                 Settings.Settings.CurrentScreenshotGroups = groups;
@@ -162,8 +168,6 @@ namespace ScreenshotUtilities
                     .OrderBy(p => Settings.Settings.ProviderSettings[p.Name].SortOrder)
                     .ThenBy(p => p.Name));
             }
-
-            menuItems.AddRange(GetDownloadMenuItems(args.Games, providers));
 
             menuItems.AddRange(GetRefreshMenuItems(args.Games));
 
@@ -290,58 +294,6 @@ namespace ScreenshotUtilities
             foreach (var game in e.RemovedItems)
             {
                 ScreenshotHelper.RemoveScreenshots(game);
-            }
-        }
-
-        private IEnumerable<GameMenuItem> GetDownloadMenuItems(List<Game> games, List<ScreenshotProvider> providers)
-        {
-            if (providers?.Count == 0 || (games.Count == 1 && Settings.Settings.CurrentScreenshotGroups?.ScreenshotCount == 0))
-            {
-                yield break;
-            }
-
-            var providersWithDownloadSupport = providers.Where(p => ScreenshotProviders.Any(sp => sp.Id == p.Id && !sp.IsLocalProvider)).ToList();
-
-            if (providersWithDownloadSupport?.Count == 0)
-            {
-                yield break;
-            }
-
-            var menuCaption = ResourceProvider.GetString("LOCScreenshotUtilitiesMenuDownloadFrom");
-            var menuSection = _defaultGameMenuSection;
-            var icon = "suDownloadIcon";
-            var captionPrefix = $"{menuCaption} ";
-
-            if (providersWithDownloadSupport.Count > 1)
-            {
-                menuSection = $"{_defaultGameMenuSection}|{menuCaption}...";
-                icon = null;
-                captionPrefix = string.Empty;
-
-                yield return new GameMenuItem
-                {
-                    Description = ResourceProvider.GetString("LOCScreenshotUtilitiesMenuDownloadScreenshots"),
-                    MenuSection = menuSection,
-                    Icon = "suDownloadIcon",
-                    Action = a => ScreenshotActions.DoForAll(games, this, ActionModifierType.Download)
-                };
-
-                yield return new GameMenuItem
-                {
-                    Description = "-",
-                    MenuSection = menuSection
-                };
-            }
-
-            foreach (var provider in providersWithDownloadSupport)
-            {
-                yield return new GameMenuItem
-                {
-                    Description = $"{captionPrefix}{provider.Name}",
-                    MenuSection = menuSection,
-                    Icon = icon,
-                    Action = a => ScreenshotActions.DoForAll(games, this, ActionModifierType.Download, provider.Id)
-                };
             }
         }
 

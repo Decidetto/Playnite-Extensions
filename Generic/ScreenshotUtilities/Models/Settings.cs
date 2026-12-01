@@ -15,7 +15,6 @@ namespace ScreenshotUtilities.Models
         private bool _debug = true;
         private bool _displayButtonControl = true;
         private bool _displayViewerControl = true;
-        private ObservableCollection<MetadataObject> _downloadFilter = new ObservableCollection<MetadataObject>();
         private bool _fetchForNewGames = false;
         private bool _isButtonControlVisible = false;
         private bool _isViewerControlVisible = false;
@@ -83,12 +82,6 @@ namespace ScreenshotUtilities.Models
         {
             get => _displayViewerControl;
             set => SetValue(ref _displayViewerControl, value);
-        }
-
-        public ObservableCollection<MetadataObject> DownloadFilter
-        {
-            get => _downloadFilter;
-            set => SetValue(ref _downloadFilter, value);
         }
 
         public bool FetchForNewGames

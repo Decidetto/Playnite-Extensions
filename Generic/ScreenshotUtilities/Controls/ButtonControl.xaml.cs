@@ -15,6 +15,18 @@ namespace ScreenshotUtilities.Controls
         {
             DataContext = new ButtonControlViewModel(plugin);
             InitializeComponent();
+
+            // Registered only while loaded, so the plugin doesn't keep unloaded controls alive.
+            Loaded += (s, e) =>
+            {
+                if (!plugin.ScreenshotButtonControls.Contains(this))
+                {
+                    plugin.ScreenshotButtonControls.Add(this);
+                    LoadButton();
+                }
+            };
+
+            Unloaded += (s, e) => plugin.ScreenshotButtonControls.Remove(this);
         }
 
         public override void GameContextChanged(Game oldContext, Game newContext)

@@ -27,6 +27,9 @@
     <Project Path="Generic/QuickAdd/QuickAdd.csproj" Id="389ca94c-a5ad-4e93-a4ae-a5b8f2496eb7">
       <BuildType Solution="Deploy|*" Project="Debug" />
     </Project>
+    <Project Path="Generic/ScreenshotUtilities.Test/ScreenshotUtilities.Test.csproj">
+      <BuildType Solution="Deploy|*" Project="Debug" />
+    </Project>
     <Project Path="Generic/ScreenshotUtilities/ScreenshotUtilities.csproj" Id="199397ff-1755-4ff3-b0dd-2565d23439f1">
       <BuildType Solution="Deploy|*" Project="Release" />
     </Project>

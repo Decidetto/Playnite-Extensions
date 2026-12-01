@@ -20,7 +20,26 @@ namespace ScreenshotUtilities.Controls
             DataContext = new ScreenshotViewerViewModel(plugin, game);
             AddKeyBindings();
             mediaElement.MediaEnded += MediaElement_OnMediaEnded;
-            Application.Current.DispatcherUnhandledException += OnDispatcherUnhandledException;
+
+            // Registered only while loaded, so the plugin and the application don't keep unloaded
+            // controls alive. The standalone viewer (game set) isn't refreshed by the plugin.
+            Loaded += (s, e) =>
+            {
+                Application.Current.DispatcherUnhandledException -= OnDispatcherUnhandledException;
+                Application.Current.DispatcherUnhandledException += OnDispatcherUnhandledException;
+
+                if (game == null && !plugin.ScreenshotViewerControls.Contains(this))
+                {
+                    plugin.ScreenshotViewerControls.Add(this);
+                    LoadScreenshots();
+                }
+            };
+
+            Unloaded += (s, e) =>
+            {
+                Application.Current.DispatcherUnhandledException -= OnDispatcherUnhandledException;
+                plugin.ScreenshotViewerControls.Remove(this);
+            };
         }
 
         public override void GameContextChanged(Game oldContext, Game newContext)

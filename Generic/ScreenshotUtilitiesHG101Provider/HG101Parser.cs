@@ -8,6 +8,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Net;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace ScreenshotUtilitiesHG101Provider
@@ -64,7 +65,7 @@ namespace ScreenshotUtilitiesHG101Provider
             return null;
         }
 
-        public async Task<bool> LoadScreenshotsAsync(ScreenshotGroup screenshotGroup)
+        public async Task<bool> LoadScreenshotsAsync(ScreenshotGroup screenshotGroup, CancellationToken cancellationToken)
         {
             var url = screenshotGroup.GameIdentifier;
 
@@ -72,7 +73,10 @@ namespace ScreenshotUtilitiesHG101Provider
 
             try
             {
-                var document = await _context.OpenAsync(url);
+                var document = await _context.OpenAsync(Url.Create(url), cancellationToken);
+
+                // The loader may end a cancelled request with an empty document instead of throwing.
+                cancellationToken.ThrowIfCancellationRequested();
 
                 if (document.StatusCode != HttpStatusCode.OK)
                 {
@@ -88,6 +92,10 @@ namespace ScreenshotUtilitiesHG101Provider
                 updated |= GetAttachments(document, screenshotGroup);
 
                 updated |= GetSingleImages(document, screenshotGroup);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
             }
             catch (Exception ex)
             {

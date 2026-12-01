@@ -14,6 +14,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Controls;
 
@@ -22,8 +23,6 @@ namespace ScreenshotUtilitiesLocalProvider
     public class ScreenshotUtilitiesLocalProvider : GenericPlugin, IScreenshotProviderPlugin
     {
         public static StringExpander StringExpander = new StringExpander();
-        private Game _game;
-        private ScreenshotGroup _screenshotGroup;
 
         public ScreenshotUtilitiesLocalProvider(IPlayniteAPI api) : base(api)
         {
@@ -48,19 +47,19 @@ namespace ScreenshotUtilitiesLocalProvider
 
         private SettingsViewModel Settings { get; set; }
 
-        public async Task<bool> CleanUpAsync(Game game) => await ScreenshotHelper.DeleteOrphanedJsonFiles(game.Id, Id);
+        public async Task<bool> CleanUpAsync(Game game, CancellationToken cancellationToken) => await ScreenshotHelper.DeleteOrphanedJsonFiles(game.Id, Id);
 
-        public async Task<bool> GetScreenshotsAsync(Game game, int daysSinceLastUpdate, bool forceUpdate) => await FetchScreenshotsAsync(game, daysSinceLastUpdate, forceUpdate);
+        public async Task<bool> GetScreenshotsAsync(Game game, int daysSinceLastUpdate, bool forceUpdate, CancellationToken cancellationToken) => await FetchScreenshotsAsync(game, daysSinceLastUpdate, forceUpdate, cancellationToken);
 
         public string GetScreenshotSearchResult(Game game, string searchTerm) => throw new NotImplementedException();
 
-        public async Task<bool> GetScreenshotsManualAsync(Game game, string gameIdentifier) => throw new NotImplementedException();
+        public async Task<bool> GetScreenshotsManualAsync(Game game, string gameIdentifier, CancellationToken cancellationToken) => throw new NotImplementedException();
 
         public override ISettings GetSettings(bool firstRunSettings) => Settings;
 
         public override UserControl GetSettingsView(bool firstRunSettings) => new SettingsView();
 
-        public async Task<bool> HandleGameStoppedAsync(Game game) => await FetchScreenshotsAsync(game, 0, true);
+        public async Task<bool> HandleGameStoppedAsync(Game game, CancellationToken cancellationToken) => await FetchScreenshotsAsync(game, 0, true, cancellationToken);
 
         public override void OnApplicationStarted(OnApplicationStartedEventArgs args)
         {
@@ -76,7 +75,7 @@ namespace ScreenshotUtilitiesLocalProvider
             Settings.Settings.GameProfiles.ForEach(p => p.SetGame(p.GameId));
         }
 
-        private async Task<bool> FetchScreenshotsAsync(Game game, int daysSinceLastUpdate, bool forceUpdate)
+        private async Task<bool> FetchScreenshotsAsync(Game game, int daysSinceLastUpdate, bool forceUpdate, CancellationToken cancellationToken)
         {
             try
             {
@@ -86,32 +85,27 @@ namespace ScreenshotUtilitiesLocalProvider
                     return false;
                 }
 
-                // set game and load the file.
-                _game = game;
-
-                var fileExists = false;
-
-                (fileExists, _screenshotGroup) = ScreenshotHelper.LoadGroup(_game, ProviderName, Id);
+                var (fileExists, screenshotGroup) = ScreenshotHelper.LoadGroup(game, ProviderName, Id);
 
                 // return if we don't want to force an update and the last update was inside the
                 // days configured.
                 if (!forceUpdate
-                    && _screenshotGroup.LastUpdate != null
-                    && (_screenshotGroup.LastUpdate > DateTime.Now.AddDays(daysSinceLastUpdate * -1)))
+                    && screenshotGroup.LastUpdate != null
+                    && (screenshotGroup.LastUpdate > DateTime.Now.AddDays(daysSinceLastUpdate * -1)))
                 {
                     return false;
                 }
 
                 if (!fileExists)
                 {
-                    _screenshotGroup.GameIdentifier = _game.Id.ToString();
+                    screenshotGroup.GameIdentifier = game.Id.ToString();
                 }
 
                 var screenshots = new List<Screenshot>();
 
                 var folderConfigs = new List<FolderConfig>();
 
-                var gameProfile = Settings.Settings.GameProfiles.FirstOrDefault(p => p.GameId.Equals(_game.Id));
+                var gameProfile = Settings.Settings.GameProfiles.FirstOrDefault(p => p.GameId.Equals(game.Id));
 
                 if (gameProfile != null)
                 {
@@ -128,26 +122,32 @@ namespace ScreenshotUtilitiesLocalProvider
                 foreach (var folderConfig in folderConfigs)
                 {
                     // TODO: Try to distinct images by path here.
-                    screenshots.AddRange(folderConfig.LoadScreenshots(_game));
+                    screenshots.AddRange(folderConfig.LoadScreenshots(game));
                 }
 
-                var screenshotsToRemove = _screenshotGroup.Screenshots.Where(s => !screenshots.Any(f => f.Path == s.Path)).ToList();
-                var screenshotsToAdd = screenshots.Where(s => !_screenshotGroup.Screenshots.Any(f => f.Path == s.Path)).GroupBy(s => s.Path).Select(s => s.First()).ToList();
+                var screenshotsToRemove = screenshotGroup.Screenshots.Where(s => !screenshots.Any(f => f.Path == s.Path)).ToList();
+                var screenshotsToAdd = screenshots.Where(s => !screenshotGroup.Screenshots.Any(f => f.Path == s.Path)).GroupBy(s => s.Path).Select(s => s.First()).ToList();
 
-                _screenshotGroup.Screenshots.RemoveRange(screenshotsToRemove);
-                _screenshotGroup.Screenshots.AddRange(screenshotsToAdd);
+                screenshotGroup.Screenshots.RemoveRange(screenshotsToRemove);
+                screenshotGroup.Screenshots.AddRange(screenshotsToAdd);
 
                 var sortOrder = 0;
 
-                foreach (var screenshot in _screenshotGroup.Screenshots.OrderBy(s => s.Name))
+                foreach (var screenshot in screenshotGroup.Screenshots.OrderBy(s => s.Name))
                 {
                     sortOrder++;
                     screenshot.SortOrder = sortOrder;
                 }
 
-                ScreenshotHelper.SaveScreenshotGroupJson(game, _screenshotGroup);
+                cancellationToken.ThrowIfCancellationRequested();
+
+                ScreenshotHelper.SaveScreenshotGroupJson(game, screenshotGroup);
 
                 return screenshotsToRemove.Count > 0 || screenshotsToAdd.Count > 0;
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
             }
             catch (Exception ex)
             {

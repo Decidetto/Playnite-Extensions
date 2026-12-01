@@ -27,7 +27,6 @@ namespace ScreenshotUtilities
         private static readonly string _controlNameViewer = "ScreenshotViewerControl";
         private static readonly string _defaultGameMenuSection = ResourceProvider.GetString("LOCScreenshotUtilitiesName");
         private static readonly string _pluginSourceName = "ScreenshotUtilities";
-        private Guid _lastSelectedGame = default;
 
         public ScreenshotUtilities(IPlayniteAPI api) : base(api)
         {
@@ -39,7 +38,7 @@ namespace ScreenshotUtilities
 
             ResourceHelper.LoadIconFont(Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location));
 
-            Timer = new Timer(new TimerCallback(TimerCallbackPrepareScreenshots), null, Timeout.Infinite, Timeout.Infinite);
+            JobRunner = new ScreenshotJobRunner(() => Settings.Settings.Debug);
 
             AddCustomElementSupport(new AddCustomElementSupportArgs
             {
@@ -73,6 +72,8 @@ namespace ScreenshotUtilities
 
         public override Guid Id { get; } = Guid.Parse("485d682f-73e9-4d54-b16f-b8dd49e88f90");
 
+        internal ScreenshotJobRunner JobRunner { get; }
+
         public bool ProvidersInitialized { get; set; } = false;
 
         public List<ButtonControl> ScreenshotButtonControls { get; set; } = new List<ButtonControl>();
@@ -83,14 +84,32 @@ namespace ScreenshotUtilities
 
         public ScreenshotUtilitiesSettingsViewModel Settings { get; set; }
 
-        public Timer Timer { get; private set; }
-
-        public async Task DownloadScreenshotsAsync(Game game, Guid providerId = default)
-        {
-            if (await ScreenshotActions.DownloadScreenshotsAsync(game, this, providerId))
+        /// <summary>
+        /// Shows the groups if their game is still open. Runs on the UI thread, so a selection
+        /// change can't come between the check and the write.
+        /// </summary>
+        internal void ApplyGroups(Guid gameId, ScreenshotGroups groups, CancellationToken cancellationToken)
+            => API.Instance.MainView.UIDispatcher.Invoke(() =>
             {
+                if (!JobRunner.IsOpen(gameId, cancellationToken))
+                {
+                    return;
+                }
+
+                Settings.Settings.CurrentScreenshotGroups = groups;
+                Settings.Settings.IsViewerControlVisible = Settings.Settings.DisplayViewerControl && groups.ScreenshotCount > 0;
                 RefreshControls();
-            }
+            });
+
+        /// <summary>
+        /// Empties the display. UI thread only.
+        /// </summary>
+        internal void ClearDisplay()
+        {
+            Settings.Settings.IsViewerControlVisible = false;
+            Settings.Settings.IsButtonControlVisible = false;
+            Settings.Settings.CurrentScreenshotGroups.Reset();
+            RefreshControls();
         }
 
         public override IEnumerable<GameMenuItem> GetGameMenuItems(GetGameMenuItemsArgs args)
@@ -161,21 +180,14 @@ namespace ScreenshotUtilities
 
         public override Control GetGameViewControl(GetGameViewControlArgs args)
         {
+            // The controls add themselves to the refresh lists while they are loaded.
             if (args.Name == _controlNameViewer)
             {
-                var viewerControl = new ScreenshotViewerControl(this);
-
-                ScreenshotViewerControls.Add(viewerControl);
-
-                return viewerControl;
+                return new ScreenshotViewerControl(this);
             }
             else if (args.Name == _controlNameButton)
             {
-                var buttonControl = new ButtonControl(this);
-
-                ScreenshotButtonControls.Add(buttonControl);
-
-                return buttonControl;
+                return new ButtonControl(this);
             }
 
             return null;
@@ -197,14 +209,6 @@ namespace ScreenshotUtilities
             return menuItems;
         }
 
-        public async Task GetScreenshotsAsync(Game game, Guid providerId = default)
-        {
-            if (await ScreenshotActions.GetScreenshotsAsync(game, this, true, providerId))
-            {
-                RefreshControls();
-            }
-        }
-
         public override ISettings GetSettings(bool firstRunSettings) => Settings;
 
         public override UserControl GetSettingsView(bool firstRunSettings) => new ScreenshotUtilitiesSettingsView();
@@ -220,26 +224,19 @@ namespace ScreenshotUtilities
 
                 base.OnGameSelected(args);
 
-                if (args?.NewValue?.Count == 1 && args.NewValue[0].Id != _lastSelectedGame)
+                // Several or no selected games count as "no open game".
+                var game = args?.NewValue?.Count == 1 ? args.NewValue[0] : null;
+
+                if (!JobRunner.SetOpenGame(game?.Id ?? Guid.Empty))
                 {
-                    Timer.Change(Timeout.Infinite, Timeout.Infinite);
-                    _lastSelectedGame = args.NewValue[0].Id;
+                    return;
+                }
 
-                    if (Settings.Settings.Debug)
-                    {
-                        Log.Debug($"OnGameSelected timer stopped for game {args.NewValue[0].Name}!");
-                    }
+                ClearDisplay();
 
-                    Settings.Settings.IsViewerControlVisible = false;
-                    Settings.Settings.CurrentScreenshotGroups.Reset();
-                    RefreshControls();
-
-                    Timer.Change(500, Timeout.Infinite);
-
-                    if (Settings.Settings.Debug)
-                    {
-                        Log.Debug($"OnGameSelected timer started for game {args.NewValue[0].Name}!");
-                    }
+                if (game != null)
+                {
+                    JobRunner.EnqueueIfOpen(game.Id, token => ScreenshotActions.PrepareScreenshotsAsync(game, this, true, true, token));
                 }
             }
             catch (Exception ex)
@@ -252,7 +249,7 @@ namespace ScreenshotUtilities
         {
             base.OnGameStopped(args);
 
-            ScreenshotActions.HandleGameStoppedAsync(this, args.Game);
+            ScreenshotActions.HandleGameStopped(this, args.Game);
         }
 
         public override void OnLibraryUpdated(OnLibraryUpdatedEventArgs args)
@@ -274,67 +271,18 @@ namespace ScreenshotUtilities
             SavePluginSettings(Settings.Settings);
         }
 
-        public async Task RefreshThumbnailsAsync(Game game, Guid providerId = default)
+        // UI thread only: called by ApplyGroups and ClearDisplay.
+        private void RefreshControls()
         {
-            if (await ScreenshotActions.RefreshThumbnailsAsync(game, this, providerId))
+            foreach (var control in ScreenshotViewerControls)
             {
-                RefreshControls();
-            }
-        }
-
-        public async Task ResetScreenshotsAsync(Game game, Guid providerId = default)
-        {
-            if (API.Instance.Dialogs.ShowMessage(
-                        ResourceProvider.GetString("LOCScreenshotUtilitiesDialogResetScreenshots"), string.Empty,
-                        MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.No)
-            {
-                return;
+                control.LoadScreenshots();
             }
 
-            if (await ScreenshotActions.ResetScreenshotsAsync(game, this, providerId))
+            foreach (var control in ScreenshotButtonControls)
             {
-                RefreshControls();
+                control.LoadButton();
             }
-        }
-
-        internal void RefreshControls()
-        {
-            API.Instance.MainView.UIDispatcher.Invoke(delegate
-            {
-                foreach (var control in ScreenshotViewerControls)
-                {
-                    control.LoadScreenshots();
-                }
-
-                foreach (var control in ScreenshotButtonControls)
-                {
-                    control.LoadButton();
-                }
-            });
-        }
-
-        internal async void TimerCallbackPrepareScreenshots(object sender)
-        {
-            Timer.Change(Timeout.Infinite, Timeout.Infinite);
-
-            var game = API.Instance.MainView.SelectedGames.FirstOrDefault();
-
-            if (game is null)
-            {
-                if (Settings.Settings.Debug)
-                {
-                    Log.Debug($"Prepare event timer stopped - no game selected!");
-                }
-
-                return;
-            }
-
-            if (Settings.Settings.Debug)
-            {
-                Log.Debug($"Prepare event timer stopped for game {game.Name}!");
-            }
-
-            await ScreenshotActions.PrepareScreenshotsAsync(game, this);
         }
 
         private void Games_ItemCollectionChanged(object sender, ItemCollectionChangedEventArgs<Game> e)
@@ -662,7 +610,7 @@ namespace ScreenshotUtilities
                     Description = ResourceProvider.GetString("LOCScreenshotUtilitiesMenuSearchScreenshots"),
                     MenuSection = menuSection,
                     Icon = "suSearchIcon",
-                    Action = a => SearchScreenshotsAsync(game)
+                    Action = a => ScreenshotActions.SearchScreenshots(game, this)
                 };
 
                 yield return new GameMenuItem
@@ -679,16 +627,8 @@ namespace ScreenshotUtilities
                     Description = $"{captionPrefix}{provider.ProviderName}",
                     MenuSection = menuSection,
                     Icon = icon,
-                    Action = a => SearchScreenshotsAsync(game, provider.Id)
+                    Action = a => ScreenshotActions.SearchScreenshots(game, this, provider.Id)
                 };
-            }
-        }
-
-        private async Task SearchScreenshotsAsync(Game game, Guid providerId = default)
-        {
-            if (await ScreenshotActions.SearchScreenshotsAsync(game, this, providerId))
-            {
-                RefreshControls();
             }
         }
     }

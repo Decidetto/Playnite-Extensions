@@ -13,6 +13,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Net;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace ScreenshotUtilitiesArcadeDatabaseProvider
@@ -23,9 +24,6 @@ namespace ScreenshotUtilitiesArcadeDatabaseProvider
         private const string _websiteUrl = "http://adb.arcadeitalia.net/";
         private readonly string _pageUrl = $"{_websiteUrl}dettaglio_mame.php?lang=en&game_name=";
         private readonly string _searchUrl = $"{_websiteUrl}lista_mame.php?lang=en&ricerca=";
-
-        private Game _game;
-        private ScreenshotGroup _screenshotGroup;
 
         public ScreenshotUtilitiesArcadeDatabaseProvider(IPlayniteAPI api) : base(api)
         {
@@ -41,9 +39,9 @@ namespace ScreenshotUtilitiesArcadeDatabaseProvider
         public bool SupportsAutomaticScreenshots { get; set; } = true;
         public bool SupportsScreenshotSearch { get; set; } = true;
 
-        public async Task<bool> CleanUpAsync(Game game) => await ScreenshotHelper.DeleteOrphanedJsonFiles(game.Id, Id);
+        public async Task<bool> CleanUpAsync(Game game, CancellationToken cancellationToken) => await ScreenshotHelper.DeleteOrphanedJsonFiles(game.Id, Id);
 
-        public async Task<bool> FetchScreenshotsAsync(Game game, int daysSinceLastUpdate, bool forceUpdate, string romName = default)
+        public async Task<bool> FetchScreenshotsAsync(Game game, int daysSinceLastUpdate, bool forceUpdate, string romName, CancellationToken cancellationToken)
         {
             try
             {
@@ -53,30 +51,25 @@ namespace ScreenshotUtilitiesArcadeDatabaseProvider
                     return false;
                 }
 
-                // set game and load the file.
-                _game = game;
-
-                var fileExists = false;
-
-                (fileExists, _screenshotGroup) = ScreenshotHelper.LoadGroup(game, _websiteName, Id);
+                var (fileExists, screenshotGroup) = ScreenshotHelper.LoadGroup(game, _websiteName, Id);
 
                 // return if we don't want to force an update and the last update was inside the
                 // days configured.
                 if (!forceUpdate
-                    && _screenshotGroup.LastUpdate != null
-                    && (_screenshotGroup.LastUpdate > DateTime.Now.AddDays(daysSinceLastUpdate * -1)))
+                    && screenshotGroup.LastUpdate != null
+                    && (screenshotGroup.LastUpdate > DateTime.Now.AddDays(daysSinceLastUpdate * -1)))
                 {
                     return false;
                 }
 
                 // Return if a game was searched and it's the one we already have.
-                if (romName != default && romName.Equals(_screenshotGroup.GameIdentifier))
+                if (romName != default && romName.Equals(screenshotGroup.GameIdentifier))
                 {
                     return false;
                 }
 
                 // Get the right name to search for.
-                var searchName = GetRomName(romName);
+                var searchName = GetRomName(game, screenshotGroup, romName);
 
                 if (string.IsNullOrEmpty(searchName))
                 {
@@ -85,18 +78,22 @@ namespace ScreenshotUtilitiesArcadeDatabaseProvider
 
                 // We need to reset the file if we got a new romName from the method call and it's
                 // not the same we already got.
-                if (!fileExists || (romName != default && !searchName.Equals(_screenshotGroup.GameIdentifier)))
+                if (!fileExists || (romName != default && !searchName.Equals(screenshotGroup.GameIdentifier)))
                 {
-                    _screenshotGroup.GameIdentifier = searchName;
+                    screenshotGroup.GameIdentifier = searchName;
 
-                    _screenshotGroup.Screenshots.Clear();
+                    screenshotGroup.Screenshots.Clear();
                 }
 
-                var updated = await LoadScreenshotsFromSourceAsync();
+                var updated = await LoadScreenshotsFromSourceAsync(screenshotGroup, cancellationToken);
 
-                ScreenshotHelper.SaveScreenshotGroupJson(game, _screenshotGroup);
+                ScreenshotHelper.SaveScreenshotGroupJson(game, screenshotGroup);
 
                 return updated;
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
             }
             catch (Exception ex)
             {
@@ -105,26 +102,26 @@ namespace ScreenshotUtilitiesArcadeDatabaseProvider
             }
         }
 
-        public string GetRomName(string romName = default)
+        public string GetRomName(Game game, ScreenshotGroup screenshotGroup, string romName = default)
         {
             var searchRomName = romName;
 
             if (searchRomName == default)
             {
-                searchRomName = _screenshotGroup.GameIdentifier;
+                searchRomName = screenshotGroup.GameIdentifier;
             }
 
             if (searchRomName == default)
             {
-                searchRomName = _game.IsInstalled && (_game.Roms?.Any() ?? false)
-                        ? Path.GetFileNameWithoutExtension(_game.Roms[0].Path)
+                searchRomName = game.IsInstalled && (game.Roms?.Any() ?? false)
+                        ? Path.GetFileNameWithoutExtension(game.Roms[0].Path)
                         : string.Empty;
             }
 
             return searchRomName;
         }
 
-        public async Task<bool> GetScreenshotsAsync(Game game, int daysSinceLastUpdate, bool forceUpdate) => await FetchScreenshotsAsync(game, daysSinceLastUpdate, forceUpdate);
+        public async Task<bool> GetScreenshotsAsync(Game game, int daysSinceLastUpdate, bool forceUpdate, CancellationToken cancellationToken) => await FetchScreenshotsAsync(game, daysSinceLastUpdate, forceUpdate, null, cancellationToken);
 
         public string GetScreenshotSearchResult(Game game, string searchTerm)
         {
@@ -163,19 +160,19 @@ namespace ScreenshotUtilitiesArcadeDatabaseProvider
             return null;
         }
 
-        public async Task<bool> GetScreenshotsManualAsync(Game game, string gameIdentifier) => await FetchScreenshotsAsync(game, 0, true, gameIdentifier);
+        public async Task<bool> GetScreenshotsManualAsync(Game game, string gameIdentifier, CancellationToken cancellationToken) => await FetchScreenshotsAsync(game, 0, true, gameIdentifier, cancellationToken);
 
-        public async Task<bool> HandleGameStoppedAsync(Game game) => false;
+        public async Task<bool> HandleGameStoppedAsync(Game game, CancellationToken cancellationToken) => false;
 
-        public async Task<bool> LoadScreenshotsFromSourceAsync()
+        public async Task<bool> LoadScreenshotsFromSourceAsync(ScreenshotGroup screenshotGroup, CancellationToken cancellationToken)
         {
-            var url = $"{_pageUrl}{_screenshotGroup.GameIdentifier}";
+            var url = $"{_pageUrl}{screenshotGroup.GameIdentifier}";
 
             var updated = false;
 
             try
             {
-                var urlLoadResult = await WebHelperAgility.LoadHtmlDocumentAsync(url);
+                var urlLoadResult = await WebHelperAgility.LoadHtmlDocumentAsync(url, cancellationToken: cancellationToken);
 
                 if (urlLoadResult.StatusCode != HttpStatusCode.OK || urlLoadResult.PageText.IsNullOrEmpty())
                 {
@@ -218,11 +215,11 @@ namespace ScreenshotUtilitiesArcadeDatabaseProvider
                         : name.Contains("Warning") ? MediaType.Screenshot
                         : MediaType.Unknown;
 
-                    var screenshot = _screenshotGroup.Screenshots.FirstOrDefault(es => es.Path.Equals(imageUrl));
+                    var screenshot = screenshotGroup.Screenshots.FirstOrDefault(es => es.Path.Equals(imageUrl));
 
                     if (screenshot == default)
                     {
-                        _screenshotGroup.Screenshots.Add(new Screenshot(imageUrl)
+                        screenshotGroup.Screenshots.Add(new Screenshot(imageUrl)
                         {
                             ThumbnailPath = imageUrl,
                             Name = name,
@@ -240,6 +237,10 @@ namespace ScreenshotUtilitiesArcadeDatabaseProvider
                 }
 
                 updated = true;
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
             }
             catch (Exception ex)
             {

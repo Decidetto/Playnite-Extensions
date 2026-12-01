@@ -10,6 +10,7 @@ using ScreenshotUtilities.Models;
 using ScreenshotUtilities.ViewModels;
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -569,6 +570,43 @@ namespace ScreenshotUtilities
                 group.IgnoreGame = true;
                 group.Screenshots.Clear();
                 group.Save(cancellationToken);
+            }
+        }
+
+        /// <summary>
+        /// Fetches <paramref name="url"/>, writes it to <c>{tempFolder}\{Guid}{ext}</c>, passes that
+        /// file to <paramref name="action"/> and deletes it again. Bytes the viewer can't decode count
+        /// as a failed fetch. A failure is logged and nothing else happens; the temp file is always
+        /// deleted.
+        /// </summary>
+        internal static async Task WithTempFileAsync(string url, FileDownloader downloader, string tempFolder, Action<string> action, CancellationToken cancellationToken)
+        {
+            string path = null;
+
+            try
+            {
+                var bytes = await downloader.DownloadFileAsync(new Uri(url), cancellationToken);
+                // An error page served with 200 must never replace the game's media.
+                MediaHelper.EnsureDecodable(bytes);
+                Directory.CreateDirectory(tempFolder);
+                path = Path.Combine(tempFolder, $"{Guid.NewGuid()}{FileHelper.GetFileExtensionFromUrl(url)}");
+                File.WriteAllBytes(path, bytes);
+                action(path);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                Log.Error(ex, $"Error using screenshot {url}");
+            }
+            finally
+            {
+                if (path != null)
+                {
+                    FullResImageCache.DeleteFile(path);
+                }
             }
         }
 

@@ -200,6 +200,8 @@
     <Compile Include="Controls\ScreenshotViewerControl.xaml.cs">
       <DependentUpon>ScreenshotViewerControl.xaml</DependentUpon>
     </Compile>
+    <Compile Include="FullResImageCache.cs" />
+    <Compile Include="ImageDecoding.cs" />
     <Compile Include="Models\ProviderSettings.cs" />
     <Compile Include="Models\ScreenshotProviderPlugin.cs" />
     <Compile Include="Models\Settings.cs" />

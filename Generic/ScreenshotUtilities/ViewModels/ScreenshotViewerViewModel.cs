@@ -1,4 +1,5 @@
 ﻿using KNARZhelper;
+using KNARZhelper.FilesCommon;
 using KNARZhelper.MetadataCommon.Enum;
 using KNARZhelper.ScreenshotsCommon.Models;
 using Playnite.SDK;
@@ -6,6 +7,7 @@ using Playnite.SDK.Models;
 using ScreenshotUtilities.Controls;
 using System;
 using System.Collections.Generic;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 
@@ -33,7 +35,7 @@ namespace ScreenshotUtilities.ViewModels
 
         public double ButtonHeight => _plugin.Settings.Settings.ThumbnailHeight + 10;
 
-        public RelayCommand<object> CopyToClipboardCommand => new RelayCommand<object>(a => SelectedGroup?.SelectedScreenshot?.CopyToClipboard());
+        public RelayCommand<object> CopyToClipboardCommand => new RelayCommand<object>(a => _ = CopyToClipboardAsync());
 
         public double DockPanelHeight => _plugin.Settings.Settings.ThumbnailHeight + 30;
 
@@ -111,7 +113,7 @@ namespace ScreenshotUtilities.ViewModels
         public Visibility SetAsLogoVisibility
             => AddonInteractions.IsExtraMetadataLoaderInstalled()
                 && SelectedGroup?.SelectedScreenshot != null
-                && SelectedGroup.SelectedScreenshot.DisplayPath.EndsWith(".png")
+                && string.Equals(FileHelper.GetFileExtensionFromUrl(SelectedGroup.SelectedScreenshot.Path), ".png", StringComparison.OrdinalIgnoreCase)
                 ? Visibility.Visible
                 : Visibility.Collapsed;
 
@@ -167,20 +169,61 @@ namespace ScreenshotUtilities.ViewModels
 
         public async Task SetAs(FieldType type)
         {
-            if (SelectedGroup?.SelectedScreenshot is null || _gameId == default)
+            var screenshot = SelectedGroup?.SelectedScreenshot;
+
+            if (screenshot is null || _gameId == default)
             {
                 return;
             }
 
-            // shortcut: web screenshots do nothing until the live fetch replaces the download (S-03).
-            if (!SelectedGroup.SelectedScreenshot.CanBeOpened)
+            try
+            {
+                var game = API.Instance.Database.Games.Get(GameId);
+
+                if (!IsWebImage(screenshot))
+                {
+                    screenshot.SetAs(game, type);
+                    return;
+                }
+
+                // Web images go through a temp file that is deleted right after Playnite copied it.
+                await ScreenshotActions.WithTempFileAsync(screenshot.Path, FileDownloader.Instance(), FullResImageCache.TempFolder,
+                    file => screenshot.SetAs(game, type, file), CancellationToken.None);
+            }
+            catch (Exception ex)
+            {
+                Log.Error(ex, $"Error setting screenshot {screenshot.Path} as {type}");
+            }
+        }
+
+        // Same rule as the menu's visibility (CanBeCopied), so the two can't drift.
+        private static bool IsWebImage(Screenshot screenshot) => screenshot.PathIsUrl && screenshot.CanBeCopied;
+
+        private async Task CopyToClipboardAsync()
+        {
+            var screenshot = SelectedGroup?.SelectedScreenshot;
+
+            if (screenshot is null)
             {
                 return;
             }
 
-            var game = API.Instance.Database.Games.Get(GameId);
+            try
+            {
+                if (!IsWebImage(screenshot))
+                {
+                    screenshot.CopyToClipboard();
+                    return;
+                }
 
-            SelectedGroup.SelectedScreenshot.SetAs(game, type);
+                // Fetched live and kept only as the clipboard bitmap, never as a file.
+                var bytes = await FileDownloader.Instance().DownloadFileAsync(new Uri(screenshot.Path), CancellationToken.None);
+                Clipboard.SetImage(ImageDecoding.FromBytes(bytes));
+            }
+            catch (Exception ex)
+            {
+                Log.Error(ex, $"Error copying screenshot {screenshot.Path} to the clipboard");
+            }
         }
 
         private static void OnWindowClosing(object sender, System.ComponentModel.CancelEventArgs e)

@@ -217,6 +217,14 @@ namespace ScreenshotUtilities
 
         public override UserControl GetSettingsView(bool firstRunSettings) => new ScreenshotUtilitiesSettingsView();
 
+        public override void OnApplicationStarted(OnApplicationStartedEventArgs args)
+        {
+            base.OnApplicationStarted(args);
+
+            // Leftover session files of a lightbox that couldn't delete them.
+            FullResImageCache.EmptyTempFolder(FullResImageCache.TempFolder);
+        }
+
         public override void OnGameSelected(OnGameSelectedEventArgs args)
         {
             try

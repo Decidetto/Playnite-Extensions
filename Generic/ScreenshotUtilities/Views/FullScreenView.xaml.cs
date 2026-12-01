@@ -1,4 +1,5 @@
 ﻿using KNARZhelper;
+using KNARZhelper.FilesCommon;
 using KNARZhelper.ScreenshotsCommon.Models;
 using ScreenshotUtilities.ViewModels;
 using System;
@@ -18,10 +19,37 @@ namespace ScreenshotUtilities.Views
         {
             Loaded += FullScreenView_Loaded;
             InitializeComponent();
-            DataContext = new FullScreenViewModel(plugin, selectedGroup);
+            DataContext = new FullScreenViewModel(plugin, selectedGroup, FileDownloader.Instance(), FullResImageCache.TempFolder);
             AddKeyBindings();
             mediaElement.MediaEnded += MediaElement_OnMediaEnded;
+            mediaElement.MediaFailed += MediaElement_OnMediaFailed;
             Application.Current.DispatcherUnhandledException += OnDispatcherUnhandledException;
+        }
+
+        /// <summary>
+        /// Called when the lightbox window closes: releases the full-res images and the handlers
+        /// that would keep this view alive.
+        /// </summary>
+        public void Close()
+        {
+            Application.Current.DispatcherUnhandledException -= OnDispatcherUnhandledException;
+
+            try
+            {
+                // The player must let go of the session video file before the cache deletes it;
+                // Close() only acts in manual mode.
+                mediaElement.LoadedBehavior = MediaState.Manual;
+                mediaElement.Close();
+                mediaElement.Source = null;
+            }
+            catch (Exception ex)
+            {
+                Log.Error(ex, "Error closing the lightbox player");
+            }
+            finally
+            {
+                (DataContext as FullScreenViewModel)?.Close();
+            }
         }
 
         private void AddKeyBindings()
@@ -63,6 +91,9 @@ namespace ScreenshotUtilities.Views
             mediaElement.Position = new TimeSpan(0, 0, 1);
             mediaElement.Play();
         }
+
+        private void MediaElement_OnMediaFailed(object sender, ExceptionRoutedEventArgs e) =>
+            (DataContext as FullScreenViewModel)?.VideoFailed(mediaElement.Source, e.ErrorException);
 
         private void OnDispatcherUnhandledException(object sender, DispatcherUnhandledExceptionEventArgs e)
         {

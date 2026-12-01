@@ -153,22 +153,26 @@
                                       Command="{Binding DataContext.OpenInFullScreenCommand}" />
                             <MenuItem Header="{DynamicResource LOCScreenshotUtilitiesMenuCopyToClipboard}"
                                       Command="{Binding DataContext.CopyToClipboardCommand}"
-                                      Visibility="{Binding DataContext.SelectedGroup.SelectedScreenshot.CanBeOpened, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                                      Visibility="{Binding DataContext.SelectedGroup.SelectedScreenshot.CanBeCopied, Converter={StaticResource BooleanToVisibilityConverter}}" />
                             <MenuItem Header="{DynamicResource LOCScreenshotUtilitiesMenuOpenInAssociatedApplication}"
                                       Command="{Binding DataContext.OpenInAssociatedApplicationCommand}"
                                       Visibility="{Binding DataContext.SelectedGroup.SelectedScreenshot.CanBeOpened, Converter={StaticResource BooleanToVisibilityConverter}}" />
                             <MenuItem Header="{DynamicResource LOCScreenshotUtilitiesMenuOpenContainingFolder}"
-                                      Command="{Binding DataContext.OpenContainingFolderCommand}" />
+                                      Command="{Binding DataContext.OpenContainingFolderCommand}"
+                                      Visibility="{Binding DataContext.SelectedGroup.SelectedScreenshot.CanBeOpened, Converter={StaticResource BooleanToVisibilityConverter}}" />
                             <MenuItem Header="{DynamicResource LOCScreenshotUtilitiesMenuOpenInBrowser}"
                                       Command="{Binding DataContext.OpenInBrowserCommand}"
                                       Visibility="{Binding DataContext.SelectedGroup.SelectedScreenshot.PathIsUrl, Converter={StaticResource BooleanToVisibilityConverter}}" />
                             <Separator />
                             <MenuItem Header="{DynamicResource LOCScreenshotUtilitiesMenuSetAsBackground}"
-                                      Command="{Binding DataContext.SetAsBackgroundCommand}" />
+                                      Command="{Binding DataContext.SetAsBackgroundCommand}"
+                                      Visibility="{Binding DataContext.SelectedGroup.SelectedScreenshot.CanBeCopied, Converter={StaticResource BooleanToVisibilityConverter}}" />
                             <MenuItem Header="{DynamicResource LOCScreenshotUtilitiesMenuSetAsCover}"
-                                      Command="{Binding DataContext.SetAsCoverCommand}" />
+                                      Command="{Binding DataContext.SetAsCoverCommand}"
+                                      Visibility="{Binding DataContext.SelectedGroup.SelectedScreenshot.CanBeCopied, Converter={StaticResource BooleanToVisibilityConverter}}" />
                             <MenuItem Header="{DynamicResource LOCScreenshotUtilitiesMenuSetAsIcon}"
-                                      Command="{Binding DataContext.SetAsIconCommand}" />
+                                      Command="{Binding DataContext.SetAsIconCommand}"
+                                      Visibility="{Binding DataContext.SelectedGroup.SelectedScreenshot.CanBeCopied, Converter={StaticResource BooleanToVisibilityConverter}}" />
                             <MenuItem Header="{DynamicResource LOCScreenshotUtilitiesMenuSetAsLogo}"
                                       Command="{Binding DataContext.SetAsLogoCommand}"
                                       Visibility="{Binding DataContext.SetAsLogoVisibility}" />

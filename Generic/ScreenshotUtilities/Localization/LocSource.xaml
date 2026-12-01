@@ -37,6 +37,8 @@
     <sys:String x:Key="LOCScreenshotUtilitiesMediaTypePromoVideo">Promo video</sys:String>
     <sys:String x:Key="LOCScreenshotUtilitiesMediaTypePrivateVideo">Private video</sys:String>
 
+    <sys:String x:Key="LOCScreenshotUtilitiesLightboxLoadError">The full-size image or video couldn't be loaded.</sys:String>
+
     <sys:String x:Key="LOCScreenshotUtilitiesMenuCopyToClipboard">Copy to clipboard</sys:String>
     <sys:String x:Key="LOCScreenshotUtilitiesMenuDeleteScreenshot">Delete screenshot</sys:String>
     <sys:String x:Key="LOCScreenshotUtilitiesMenuIgnoreFrom">Disable screenshots from</sys:String>

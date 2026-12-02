@@ -110,8 +110,8 @@ namespace ScreenshotUtilities
             });
 
         /// <summary>
-        /// Collapses the viewer control after a failed load of the open game, but only while it
-        /// still shows stand-ins; an already shown display stays.
+        /// Ends loading and collapses the viewer control after a failed load of the open game, but
+        /// only while it's still loading; an already shown display stays.
         /// </summary>
         internal void ApplyLoadFailure(Guid gameId, CancellationToken cancellationToken)
             => API.Instance.MainView.UIDispatcher.Invoke(() =>
@@ -127,15 +127,17 @@ namespace ScreenshotUtilities
             });
 
         /// <summary>
-        /// Empties the display. UI thread only.
+        /// Empties the display. UI thread only. The groups are emptied first, so a consumer notified
+        /// by a flag never sees the previous game's groups.
         /// </summary>
-        /// <param name="loading">True shows the viewer control with stand-ins until the job applies.</param>
+        /// <param name="loading">True marks the open game as loading until the job applies; the viewer
+        /// control shows stand-ins only when it's displayed.</param>
         internal void ClearDisplay(bool loading)
         {
-            Settings.Settings.IsViewerControlLoading = loading;
-            Settings.Settings.IsViewerControlVisible = loading;
-            Settings.Settings.IsButtonControlVisible = false;
             Settings.Settings.CurrentScreenshotGroups.Reset();
+            Settings.Settings.IsViewerControlLoading = loading;
+            Settings.Settings.IsViewerControlVisible = loading && Settings.Settings.DisplayViewerControl;
+            Settings.Settings.IsButtonControlVisible = false;
             RefreshControls();
         }
 
@@ -178,6 +180,7 @@ namespace ScreenshotUtilities
             {
                 providers.AddRange(Settings.Settings.CurrentScreenshotGroups
                     .Select(g => g.Provider)
+                    .Where(p => p != null)
                     .Distinct()
                     .OrderBy(p => Settings.Settings.ProviderSettings[p.Name].SortOrder)
                     .ThenBy(p => p.Name));
@@ -266,7 +269,7 @@ namespace ScreenshotUtilities
                 }
 
                 var stopwatch = Stopwatch.StartNew();
-                var loading = game != null && Settings.Settings.DisplayViewerControl;
+                var loading = game != null;
 
                 try
                 {
@@ -286,7 +289,7 @@ namespace ScreenshotUtilities
 
                 if (game != null)
                 {
-                    JobRunner.EnqueueIfOpen(game.Id, token => ScreenshotActions.PrepareScreenshotsAsync(game, this, true, true, token));
+                    JobRunner.EnqueueIfOpen(game.Id, token => ScreenshotActions.PrepareScreenshotsAsync(game, this, true, true, token, showSaved: true));
                 }
             }
             catch (Exception ex)

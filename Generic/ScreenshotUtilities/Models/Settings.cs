@@ -55,7 +55,7 @@ namespace ScreenshotUtilities.Models
 
         [DontSerialize]
         public ScreenshotGroup CurrentLocalScreenshotGroup
-            => _currentScreenshotGroups.FirstOrDefault(g => g.Provider.Id == Guid.Parse("a049eff8-fd41-4dbc-9e35-01acc6b1a0cb"));
+            => _currentScreenshotGroups.FirstOrDefault(g => g.Provider?.Id == Guid.Parse("a049eff8-fd41-4dbc-9e35-01acc6b1a0cb"));
 
         [DontSerialize]
         public ScreenshotGroups CurrentScreenshotGroups
@@ -65,7 +65,7 @@ namespace ScreenshotUtilities.Models
 
         [DontSerialize]
         public ObservableCollection<ScreenshotGroup> CurrentStoreScreenshotGroups
-            => _currentScreenshotGroups.Where(g => g.Provider.Id != Guid.Parse("a049eff8-fd41-4dbc-9e35-01acc6b1a0cb")).ToObservable();
+            => _currentScreenshotGroups.Where(g => g.Provider != null && g.Provider.Id != Guid.Parse("a049eff8-fd41-4dbc-9e35-01acc6b1a0cb")).ToObservable();
 
         public bool Debug
         {

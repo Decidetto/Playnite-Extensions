@@ -51,8 +51,8 @@ namespace ScreenshotUtilities.ViewModels
             }
         }
 
-        // The standalone window never shows stand-ins.
-        public bool IsLoading => !_standaloneMode && _plugin.Settings.Settings.IsViewerControlLoading;
+        // The standalone window never shows stand-ins, nor does a theme-hosted control with the setting off.
+        public bool IsLoading => !_standaloneMode && _plugin.Settings.Settings.DisplayViewerControl && _plugin.Settings.Settings.IsViewerControlLoading;
 
         public RelayCommand<object> OpenContainingFolderCommand => new RelayCommand<object>(a =>
         {

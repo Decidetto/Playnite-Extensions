@@ -3,6 +3,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using Xunit;
 
 namespace ScreenshotUtilities.Test;
@@ -197,5 +198,27 @@ public class ScreenshotGroupsSavedDataTest : IDisposable
             return Group(0);
         }));
         Assert.Empty(_loaded);
+    }
+
+    [Fact]
+    public void LoadingSkipsGroupsWithoutProviderOrProviderNameAndKeepsTheOthers()
+    {
+        var valid = WriteJson("valid.json", "a");
+        var noProvider = WriteJson("no-provider.json", "b");
+        var noName = WriteJson("no-name.json", "c");
+        WriteJson("white-name.json", "d");
+        var groups = new ScreenshotGroups();
+
+        groups.CreateGroupsFromFiles(_basePath, _gameId, false, file =>
+        {
+            var group = Group(1);
+            group.Name = file.Name;
+            group.Provider = file.FullName == valid ? new ScreenshotProvider("Steam", Guid.NewGuid())
+                : file.FullName == noProvider ? null
+                : new ScreenshotProvider(file.FullName == noName ? string.Empty : "   ", Guid.NewGuid());
+            return group;
+        });
+
+        Assert.Equal(["valid.json"], groups.Select(g => g.Name));
     }
 }

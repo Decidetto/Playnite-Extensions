@@ -99,6 +99,21 @@ public class LocalScreenshotThumbnailTest : IDisposable
         Assert.Equal(before, SourcesSnapshot());
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RefreshAllToleratesAGroupWithoutProviderAndRefreshesTheOthers(bool filterByProvider)
+    {
+        var image = new Screenshot(Source("shot.png", Png));
+        var (groups, group) = Load(image);
+        group.Provider.Id = Guid.NewGuid();
+        groups.Insert(0, new ScreenshotGroup("No screenshots found"));
+
+        Assert.True(await groups.RefreshAllThumbnailsAsync(Height, filterByProvider ? group.Provider.Id : default, new FileDownloader(new HttpClient(new NoRequestsHandler())), CancellationToken.None));
+
+        Assert.True(File.Exists(image.DownloadedThumbnailPath));
+    }
+
     [Fact]
     public async Task CancelledRunLeavesSourcesUntouched()
     {

@@ -381,13 +381,69 @@ namespace ScreenshotUtilities
             window.ShowDialog();
         }
 
+        /// <summary>
+        /// Takes each group's sort order from its provider's settings (kept if it has none), then
+        /// sorts by sort order, then name.
+        /// </summary>
+        internal static void SortGroups(ScreenshotGroups groups, IDictionary<string, ProviderSettings> providerSettings)
+        {
+            foreach (var group in groups)
+            {
+                if (group.Provider?.Name != null && providerSettings != null
+                    && providerSettings.TryGetValue(group.Provider.Name, out var settings) && settings != null)
+                {
+                    group.SortOrder = settings.SortOrder;
+                }
+            }
+
+            groups.Sort(g => g.Name);
+            groups.Sort(g => g.SortOrder);
+        }
+
+        /// <summary>
+        /// True when the result would show exactly what is shown: every field the viewer control or
+        /// the Fluent11 strip displays matches, in the same order. A null side or a group without
+        /// provider never matches.
+        /// </summary>
+        internal static bool SameDisplay(ScreenshotGroups shown, ScreenshotGroups result) =>
+            shown != null && result != null && shown.Count == result.Count && shown.Zip(result, SameGroup).All(same => same);
+
+        private static bool SameGroup(ScreenshotGroup shown, ScreenshotGroup result) =>
+            shown.Provider != null && result.Provider != null
+            && shown.Provider.Id == result.Provider.Id
+            && string.Equals(shown.Provider.Name, result.Provider.Name, StringComparison.Ordinal)
+            && string.Equals(shown.Name, result.Name, StringComparison.Ordinal)
+            && shown.ScreenshotCount == result.ScreenshotCount
+            && shown.Screenshots.Zip(result.Screenshots, (a, b) =>
+                string.Equals(a.Path, b.Path, StringComparison.Ordinal)
+                && string.Equals(a.DisplayThumbnail, b.DisplayThumbnail, StringComparison.Ordinal)
+                && string.Equals(a.Name, b.Name, StringComparison.Ordinal)
+                && a.VideoPath == b.VideoPath).All(same => same);
+
         /// <param name="refreshControl">False for work that must not touch the display (bulk actions).
         /// Otherwise the groups are shown only if the game is still open (see <see cref="ScreenshotUtilities.ApplyGroups"/>).</param>
         /// <param name="clearImageCache">Passed on to <see cref="ScreenshotUtilities.ApplyGroups"/>.</param>
-        internal static async Task PrepareScreenshotsAsync(Game game, ScreenshotUtilities plugin, bool getFromSource, bool refreshControl, CancellationToken cancellationToken, bool clearImageCache = false)
+        /// <param name="showSaved">Selection job only: shows the saved screenshots before the refresh,
+        /// and the refreshed result only if it differs from them.</param>
+        internal static async Task PrepareScreenshotsAsync(Game game, ScreenshotUtilities plugin, bool getFromSource, bool refreshControl, CancellationToken cancellationToken, bool clearImageCache = false, bool showSaved = false)
         {
+            ScreenshotGroups saved = null;
+
             try
             {
+                if (showSaved && refreshControl)
+                {
+                    var savedGroups = new ScreenshotGroups();
+                    savedGroups.CreateGroupsFromFiles(plugin.GetPluginUserDataPath(), game.Id, false);
+
+                    if (savedGroups.ScreenshotCount > 0)
+                    {
+                        SortGroups(savedGroups, plugin.Settings.Settings.ProviderSettings);
+                        plugin.ApplyGroups(game.Id, savedGroups, cancellationToken);
+                        saved = savedGroups;
+                    }
+                }
+
                 if (plugin.Settings.Settings.Debug)
                 {
                     API.Instance.MainView.UIDispatcher.Invoke(() => Log.Debug($"PrepareScreenshots {game.Name}: Getting screenshots"));
@@ -409,7 +465,7 @@ namespace ScreenshotUtilities
                 if (groups.Count == 0)
                 {
                     // Still applied, so a Reset or Ignore of the open game empties the display.
-                    if (refreshControl)
+                    if (refreshControl && !SameDisplay(saved, groups))
                     {
                         plugin.ApplyGroups(game.Id, groups, cancellationToken, clearImageCache);
                     }
@@ -422,7 +478,7 @@ namespace ScreenshotUtilities
 
                 var localProviderIds = plugin.ScreenshotProviders.Where(p => p.IsLocalProvider).Select(p => p.Id).ToHashSet();
 
-                foreach (var group in groups.Where(g => localProviderIds.Contains(g.Provider.Id)))
+                foreach (var group in groups.Where(g => g.Provider != null && localProviderIds.Contains(g.Provider.Id)))
                 {
                     try
                     {
@@ -447,16 +503,7 @@ namespace ScreenshotUtilities
 
                 groups.DeleteOrphanedFiles();
 
-                foreach (var group in groups)
-                {
-                    if (plugin.Settings.Settings.ProviderSettings.ContainsKey(group.Provider.Name))
-                    {
-                        group.SortOrder = plugin.Settings.Settings.ProviderSettings[group.Provider.Name].SortOrder;
-                    }
-                }
-
-                groups.Sort(g => g.Name);
-                groups.Sort(g => g.SortOrder);
+                SortGroups(groups, plugin.Settings.Settings.ProviderSettings);
 
                 var updateGame = false;
                 updateGame = SetTags(game, plugin, groups);
@@ -472,7 +519,8 @@ namespace ScreenshotUtilities
                     API.Instance.MainView.UIDispatcher.Invoke(() => API.Instance.Database.Games.Update(game));
                 }
 
-                if (refreshControl)
+                // Unchanged since the saved apply: skip it, so the viewer keeps its selection.
+                if (refreshControl && !SameDisplay(saved, groups))
                 {
                     plugin.ApplyGroups(game.Id, groups, cancellationToken, clearImageCache);
                 }
@@ -578,7 +626,7 @@ namespace ScreenshotUtilities
                 return;
             }
 
-            foreach (var group in groups.Where(g => providerId == default || g.Provider.Id == providerId))
+            foreach (var group in groups.GroupsOfProvider(providerId))
             {
                 group.IgnoreGame = true;
                 group.Screenshots.Clear();
@@ -657,7 +705,7 @@ namespace ScreenshotUtilities
 
                 var tagId = new TypeTag().AddDbObject(tagToSet);
 
-                var group = groups.FirstOrDefault(g => g.Provider.Id == provider.Id);
+                var group = groups.FirstOrDefault(g => g.Provider?.Id == provider.Id);
 
                 if (group == null || group.Screenshots.Count == 0)
                 {

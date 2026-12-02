@@ -178,12 +178,7 @@ namespace ScreenshotUtilities
 
             if (args.Games.Count == 1)
             {
-                providers.AddRange(Settings.Settings.CurrentScreenshotGroups
-                    .Select(g => g.Provider)
-                    .Where(p => p != null)
-                    .Distinct()
-                    .OrderBy(p => Settings.Settings.ProviderSettings[p.Name].SortOrder)
-                    .ThenBy(p => p.Name));
+                providers.AddRange(ScreenshotActions.MenuProviders(Settings.Settings.CurrentScreenshotGroups, Settings.Settings.ProviderSettings));
             }
             else
             {

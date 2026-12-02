@@ -230,6 +230,161 @@ public class ScreenshotActionsTest : IDisposable
         Assert.Equal(["No screenshots found", "a"], groups.Select(g => g.Name));
     }
 
+    [Fact]
+    public void MenuProvidersOrdersKnownProvidersBySortOrderThenName()
+    {
+        var steam = new ScreenshotProvider("Steam", _steam);
+        var local = new ScreenshotProvider("Local", _local);
+        var groups = new ScreenshotGroups
+        {
+            new ScreenshotGroup { Name = "a", Provider = steam },
+            new ScreenshotGroup { Name = "b", Provider = local },
+            new ScreenshotGroup { Name = "c", Provider = steam },
+            new ScreenshotGroup("No screenshots found"),
+        };
+        var settings = new Dictionary<string, ProviderSettings>
+        {
+            ["Steam"] = new() { SortOrder = 1 },
+            ["Local"] = new() { SortOrder = 2 },
+        };
+
+        var providers = ScreenshotActions.MenuProviders(groups, settings);
+
+        Assert.Equal(["Steam", "Local"], providers.Select(p => p.Name));
+    }
+
+    [Theory]
+    [InlineData("unknown name")]
+    [InlineData("null settings")]
+    public void MenuProvidersPutsProvidersWithoutSettingsAfterTheKnownOnesThenByName(string settingsCase)
+    {
+        var groups = new ScreenshotGroups
+        {
+            Group("Zeta", Guid.NewGuid(), "a", 0),
+            Group("Steam", _steam, "b", 0),
+            Group("Alpha", Guid.NewGuid(), "c", 0),
+            Group("Local", _local, "d", 0),
+        };
+        var settings = new Dictionary<string, ProviderSettings>
+        {
+            ["Steam"] = new() { SortOrder = 2 },
+            ["Local"] = new() { SortOrder = 1 },
+        };
+        if (settingsCase == "null settings")
+        {
+            settings["Zeta"] = null;
+            settings["Alpha"] = null;
+        }
+
+        var providers = ScreenshotActions.MenuProviders(groups, settings);
+
+        Assert.Equal(["Local", "Steam", "Alpha", "Zeta"], providers.Select(p => p.Name));
+    }
+
+    [Fact]
+    public void MenuProvidersWithoutADictionaryOrdersByName()
+    {
+        var groups = new ScreenshotGroups
+        {
+            Group("Steam", _steam, "a", 0),
+            Group("Local", _local, "b", 0),
+        };
+
+        var providers = ScreenshotActions.MenuProviders(groups, null);
+
+        Assert.Equal(["Local", "Steam"], providers.Select(p => p.Name));
+    }
+
+    [Fact]
+    public void MenuProvidersToleratesAProviderWithoutName()
+    {
+        var groups = new ScreenshotGroups
+        {
+            Group(null, Guid.NewGuid(), "a", 0),
+            Group("Steam", _steam, "b", 0),
+        };
+
+        var providers = ScreenshotActions.MenuProviders(groups, new Dictionary<string, ProviderSettings> { ["Steam"] = new() { SortOrder = 1 } });
+
+        Assert.Equal(["Steam", null], providers.Select(p => p.Name));
+    }
+
+    [Fact]
+    public void MenuProvidersListsAProviderOnceWhenItsGroupsCarryDifferentInstances()
+    {
+        var groups = new ScreenshotGroups
+        {
+            Group("Steam", _steam, "a", 0),
+            Group("Steam", _steam, "b", 0),
+        };
+
+        var providers = ScreenshotActions.MenuProviders(groups, null);
+
+        Assert.Equal([_steam], providers.Select(p => p.Id));
+    }
+
+    [Fact]
+    public void MenuProvidersKeepsProvidersWithTheSameNameButDifferentIds()
+    {
+        var other = Guid.NewGuid();
+        var groups = new ScreenshotGroups
+        {
+            Group("Steam", _steam, "a", 0),
+            Group("Steam", other, "b", 0),
+        };
+
+        var providers = ScreenshotActions.MenuProviders(groups, null);
+
+        Assert.Equal(2, providers.Count);
+        Assert.Contains(providers, p => p.Id == _steam);
+        Assert.Contains(providers, p => p.Id == other);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void MenuProvidersKeepsTheInstanceWhoseNameHasSettingsWhenInstancesShareAnId(bool staleNameFirst)
+    {
+        var alpha = Guid.NewGuid();
+        var stale = Group("Steam (old)", _steam, "a", 0);
+        var current = Group("Steam", _steam, "b", 0);
+        var groups = new ScreenshotGroups
+        {
+            staleNameFirst ? stale : current,
+            staleNameFirst ? current : stale,
+            Group("Alpha", alpha, "c", 0),
+        };
+        var settings = new Dictionary<string, ProviderSettings>
+        {
+            ["Steam"] = new() { SortOrder = 1 },
+            ["Alpha"] = new() { SortOrder = 2 },
+        };
+
+        var providers = ScreenshotActions.MenuProviders(groups, settings);
+
+        Assert.Equal(["Steam", "Alpha"], providers.Select(p => p.Name));
+    }
+
+    [Fact]
+    public void MenuProvidersKeepsTheFirstInstanceWhenNoNameOfAnIdHasSettings()
+    {
+        var groups = new ScreenshotGroups
+        {
+            Group("Steam (old)", _steam, "a", 0),
+            Group("Steam", _steam, "b", 0),
+        };
+
+        var providers = ScreenshotActions.MenuProviders(groups, new Dictionary<string, ProviderSettings>());
+
+        Assert.Equal(["Steam (old)"], providers.Select(p => p.Name));
+    }
+
+    [Fact]
+    public void MenuProvidersOfNoGroupsIsEmpty()
+    {
+        Assert.Empty(ScreenshotActions.MenuProviders(null, new Dictionary<string, ProviderSettings>()));
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

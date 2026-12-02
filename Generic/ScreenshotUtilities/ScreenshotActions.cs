@@ -401,6 +401,33 @@ namespace ScreenshotUtilities
         }
 
         /// <summary>
+        /// The providers of the groups, one per Id, for the game menu, by their settings' sort order (last
+        /// when they have none), then name.
+        /// </summary>
+        internal static List<ScreenshotProvider> MenuProviders(IEnumerable<ScreenshotGroup> groups, IDictionary<string, ProviderSettings> providerSettings)
+        {
+            if (groups == null)
+            {
+                return new List<ScreenshotProvider>();
+            }
+
+            return groups
+                .Select(g => g.Provider)
+                .Where(p => p != null)
+                .GroupBy(p => p.Id) // each group loaded from disk carries its own provider instance
+                .Select(same => same.FirstOrDefault(p => SortOrderOf(p.Name, providerSettings) != int.MaxValue) ?? same.First()) // a renamed provider leaves groups with its stale name
+                .OrderBy(p => SortOrderOf(p.Name, providerSettings))
+                .ThenBy(p => p.Name)
+                .ToList();
+        }
+
+        private static int SortOrderOf(string providerName, IDictionary<string, ProviderSettings> providerSettings) =>
+            providerName != null && providerSettings != null
+                && providerSettings.TryGetValue(providerName, out var settings) && settings != null
+                ? settings.SortOrder
+                : int.MaxValue;
+
+        /// <summary>
         /// True when the result would show exactly what is shown: every field the viewer control or
         /// the Fluent11 strip displays matches, in the same order. A null side or a group without
         /// provider never matches.

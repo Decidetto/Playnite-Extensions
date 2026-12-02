@@ -65,76 +65,98 @@
                         Command="{Binding SelectNextScreenshotCommand}"
                         Margin="5, 0, 0, 0" />
 
-                <ListBox DockPanel.Dock="Left"
-                         x:Name="ScreenshotListBox"
-                         VerticalAlignment="Top"
-                         ItemsSource="{Binding SelectedGroup.Screenshots}"
-                         d:ItemsSource="{d:SampleData}"
-                         Background="Transparent"
-                         BorderBrush="Transparent"
-                         HorizontalAlignment="Stretch"
-                         SelectedItem="{Binding SelectedGroup.SelectedScreenshot}"
-                         ScrollViewer.VerticalScrollBarVisibility="Disabled"
-                         ScrollViewer.HorizontalScrollBarVisibility="Auto"
-                         ScrollViewer.PanningMode="HorizontalOnly">
-                    <ListBox.ItemsPanel>
-                        <ItemsPanelTemplate>
-                            <VirtualizingStackPanel Orientation="Horizontal"
-                                                    IsVirtualizing="True"
-                                                    VirtualizationMode="Recycling"
-                                                    ScrollUnit="Pixel" />
-                        </ItemsPanelTemplate>
-                    </ListBox.ItemsPanel>
-                    <ListBox.ItemTemplate>
-                        <DataTemplate>
-                            <Grid>
-                                <TextBlock Text="&#xef4b;"
-                                           FontFamily="{DynamicResource FontIcoFont}"
-                                           FontSize="20"
-                                           TextAlignment="Center"
-                                           VerticalAlignment="Center"
+                <Grid DockPanel.Dock="Left">
+                    <!-- Stand-ins fill the strip slot while the open game's screenshots load. -->
+                    <ItemsControl ItemsSource="{Binding StandIns}"
+                                  VerticalAlignment="Top"
+                                  ClipToBounds="True"
+                                  IsHitTestVisible="False"
+                                  Visibility="{Binding IsLoading, Converter={StaticResource BooleanToVisibilityConverter}}">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <StackPanel Orientation="Horizontal" />
+                            </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Border Width="{Binding RelativeSource={RelativeSource AncestorType={x:Type ItemsControl}}, Path=DataContext.StandInWidth}"
+                                        Height="{Binding RelativeSource={RelativeSource AncestorType={x:Type ItemsControl}}, Path=DataContext.ThumbnailHeight}"
+                                        Margin="2"
+                                        Background="{DynamicResource ButtonBackgroundBrush}" />
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+
+                    <ListBox x:Name="ScreenshotListBox"
+                             VerticalAlignment="Top"
+                             ItemsSource="{Binding SelectedGroup.Screenshots}"
+                             d:ItemsSource="{d:SampleData}"
+                             Background="Transparent"
+                             BorderBrush="Transparent"
+                             HorizontalAlignment="Stretch"
+                             SelectedItem="{Binding SelectedGroup.SelectedScreenshot}"
+                             ScrollViewer.VerticalScrollBarVisibility="Disabled"
+                             ScrollViewer.HorizontalScrollBarVisibility="Auto"
+                             ScrollViewer.PanningMode="HorizontalOnly">
+                        <ListBox.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <VirtualizingStackPanel Orientation="Horizontal"
+                                                        IsVirtualizing="True"
+                                                        VirtualizationMode="Recycling"
+                                                        ScrollUnit="Pixel" />
+                            </ItemsPanelTemplate>
+                        </ListBox.ItemsPanel>
+                        <ListBox.ItemTemplate>
+                            <DataTemplate>
+                                <Grid>
+                                    <TextBlock Text="&#xef4b;"
+                                               FontFamily="{DynamicResource FontIcoFont}"
+                                               FontSize="20"
+                                               TextAlignment="Center"
+                                               VerticalAlignment="Center"
+                                               Margin="2"
+                                               Width="{Binding RelativeSource={RelativeSource AncestorType={x:Type ListBox}}, Path=DataContext.ThumbnailHeight}">
+                                        <TextBlock.Style>
+                                            <Style TargetType="TextBlock">
+                                                <Setter Property="Visibility"
+                                                        Value="Collapsed" />
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding DisplayThumbnail}"
+                                                                 Value="{x:Null}">
+                                                        <Setter Property="Visibility"
+                                                                Value="Visible" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </TextBlock.Style>
+                                    </TextBlock>
+                                    <Image Source="{Binding DisplayThumbnail, Converter={StaticResource LocalFileImageConverter}}"
+                                           RenderOptions.BitmapScalingMode="Fant"
+                                           Stretch="Uniform"
                                            Margin="2"
-                                           Width="{Binding RelativeSource={RelativeSource AncestorType={x:Type ListBox}}, Path=DataContext.ThumbnailHeight}">
-                                    <TextBlock.Style>
-                                        <Style TargetType="TextBlock">
-                                            <Setter Property="Visibility"
-                                                    Value="Collapsed" />
-                                            <Style.Triggers>
-                                                <DataTrigger Binding="{Binding DisplayThumbnail}"
-                                                             Value="{x:Null}">
-                                                    <Setter Property="Visibility"
-                                                            Value="Visible" />
-                                                </DataTrigger>
-                                            </Style.Triggers>
-                                        </Style>
-                                    </TextBlock.Style>
-                                </TextBlock>
-                                <Image Source="{Binding DisplayThumbnail, Converter={StaticResource LocalFileImageConverter}}"
-                                       RenderOptions.BitmapScalingMode="Fant"
-                                       Stretch="Uniform"
-                                       Margin="2"
-                                       Height="{Binding RelativeSource={RelativeSource AncestorType={x:Type ListBox}}, Path=DataContext.ThumbnailHeight}">
-                                    <Image.Style>
-                                        <Style TargetType="Image">
-                                            <Setter Property="ToolTip"
-                                                    Value="{Binding Name}" />
-                                            <Style.Triggers>
-                                                <DataTrigger Binding="{Binding Name}"
-                                                             Value="">
-                                                    <Setter Property="ToolTip"
-                                                            Value="{x:Null}" />
-                                                </DataTrigger>
-                                            </Style.Triggers>
-                                        </Style>
-                                    </Image.Style>
-                                </Image>
-                            </Grid>
-                        </DataTemplate>
-                    </ListBox.ItemTemplate>
-                    <i:Interaction.Behaviors>
-                        <knarzHelperControls:ScrollIntoViewBehavior />
-                    </i:Interaction.Behaviors>
-                </ListBox>
+                                           Height="{Binding RelativeSource={RelativeSource AncestorType={x:Type ListBox}}, Path=DataContext.ThumbnailHeight}">
+                                        <Image.Style>
+                                            <Style TargetType="Image">
+                                                <Setter Property="ToolTip"
+                                                        Value="{Binding Name}" />
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding Name}"
+                                                                 Value="">
+                                                        <Setter Property="ToolTip"
+                                                                Value="{x:Null}" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Image.Style>
+                                    </Image>
+                                </Grid>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                        <i:Interaction.Behaviors>
+                            <knarzHelperControls:ScrollIntoViewBehavior />
+                        </i:Interaction.Behaviors>
+                    </ListBox>
+                </Grid>
             </DockPanel>
 
             <knarzHelperControls:AspectRatioLayoutDecorator AspectRatio="{Binding AspectRatio}"
@@ -143,6 +165,20 @@
                 <!-- The click surface is the Grid, so the preview stays clickable without an image (no cached thumbnail). -->
                 <Grid Background="Transparent"
                       Cursor="Hand">
+                    <Grid.Style>
+                        <!-- While loading the menu's items have no screenshot to act on. -->
+                        <Style TargetType="Grid">
+                            <Setter Property="ContextMenuService.IsEnabled"
+                                    Value="True" />
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding IsLoading}"
+                                             Value="True">
+                                    <Setter Property="ContextMenuService.IsEnabled"
+                                            Value="False" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Grid.Style>
                     <Grid.InputBindings>
                         <MouseBinding Gesture="LeftClick"
                                       Command="{Binding OpenInFullScreenCommand}" />
@@ -178,6 +214,9 @@
                                       Visibility="{Binding DataContext.SetAsLogoVisibility}" />
                         </ContextMenu>
                     </Grid.ContextMenu>
+                    <!-- Reserves the preview's area while loading; the decorator fixes its size. -->
+                    <Border Background="{DynamicResource ButtonBackgroundBrush}"
+                            Visibility="{Binding IsLoading, Converter={StaticResource BooleanToVisibilityConverter}}" />
                     <Image Source="{Binding SelectedGroup.SelectedScreenshot.PreviewPath, Converter={StaticResource LocalFileImageConverter}}"
                            RenderOptions.BitmapScalingMode="Fant"
                            Stretch="Uniform">

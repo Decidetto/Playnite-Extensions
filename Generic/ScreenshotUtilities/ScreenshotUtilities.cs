@@ -11,6 +11,7 @@ using ScreenshotUtilities.Models;
 using ScreenshotUtilities.Views;
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Reflection;
@@ -103,16 +104,36 @@ namespace ScreenshotUtilities
                 }
 
                 Settings.Settings.CurrentScreenshotGroups = groups;
+                Settings.Settings.IsViewerControlLoading = false;
                 Settings.Settings.IsViewerControlVisible = Settings.Settings.DisplayViewerControl && groups.ScreenshotCount > 0;
+                RefreshControls();
+            });
+
+        /// <summary>
+        /// Collapses the viewer control after a failed load of the open game, but only while it
+        /// still shows stand-ins; an already shown display stays.
+        /// </summary>
+        internal void ApplyLoadFailure(Guid gameId, CancellationToken cancellationToken)
+            => API.Instance.MainView.UIDispatcher.Invoke(() =>
+            {
+                if (!JobRunner.IsOpen(gameId, cancellationToken) || !Settings.Settings.IsViewerControlLoading)
+                {
+                    return;
+                }
+
+                Settings.Settings.IsViewerControlLoading = false;
+                Settings.Settings.IsViewerControlVisible = false;
                 RefreshControls();
             });
 
         /// <summary>
         /// Empties the display. UI thread only.
         /// </summary>
-        internal void ClearDisplay()
+        /// <param name="loading">True shows the viewer control with stand-ins until the job applies.</param>
+        internal void ClearDisplay(bool loading)
         {
-            Settings.Settings.IsViewerControlVisible = false;
+            Settings.Settings.IsViewerControlLoading = loading;
+            Settings.Settings.IsViewerControlVisible = loading;
             Settings.Settings.IsButtonControlVisible = false;
             Settings.Settings.CurrentScreenshotGroups.Reset();
             RefreshControls();
@@ -244,7 +265,24 @@ namespace ScreenshotUtilities
                     return;
                 }
 
-                ClearDisplay();
+                var stopwatch = Stopwatch.StartNew();
+                var loading = game != null && Settings.Settings.DisplayViewerControl;
+
+                try
+                {
+                    loading = loading && !ScreenshotGroups.SavedListsNoScreenshots(GetPluginUserDataPath(), game.Id);
+                }
+                catch (Exception)
+                {
+                    // Unknown shows stand-ins; the job reads the same path and reports the failure.
+                }
+
+                if (Settings.Settings.Debug)
+                {
+                    Log.Debug($"OnGameSelected: saved data read in {stopwatch.ElapsedMilliseconds} ms, loading: {loading}");
+                }
+
+                ClearDisplay(loading);
 
                 if (game != null)
                 {
@@ -283,7 +321,7 @@ namespace ScreenshotUtilities
             SavePluginSettings(Settings.Settings);
         }
 
-        // UI thread only: called by ApplyGroups and ClearDisplay.
+        // UI thread only: called by ApplyGroups, ApplyLoadFailure and ClearDisplay.
         private void RefreshControls()
         {
             foreach (var control in ScreenshotViewerControls)

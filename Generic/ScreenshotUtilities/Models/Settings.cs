@@ -17,6 +17,7 @@ namespace ScreenshotUtilities.Models
         private bool _displayViewerControl = true;
         private bool _fetchForNewGames = false;
         private bool _isButtonControlVisible = false;
+        private bool _isViewerControlLoading = false;
         private bool _isViewerControlVisible = false;
         private DateTime _lastAutoLibUpdate = DateTime.MinValue;
         private Dictionary<string, ProviderSettings> _providerSettings = new Dictionary<string, ProviderSettings>();
@@ -99,6 +100,13 @@ namespace ScreenshotUtilities.Models
         {
             get => _isButtonControlVisible;
             set => SetValue(ref _isButtonControlVisible, value);
+        }
+
+        [DontSerialize]
+        public bool IsViewerControlLoading
+        {
+            get => _isViewerControlLoading;
+            set => SetValue(ref _isViewerControlLoading, value);
         }
 
         [DontSerialize]

@@ -7,6 +7,7 @@ using Playnite.SDK.Models;
 using ScreenshotUtilities.Controls;
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
@@ -50,6 +51,9 @@ namespace ScreenshotUtilities.ViewModels
             }
         }
 
+        // The standalone window never shows stand-ins.
+        public bool IsLoading => !_standaloneMode && _plugin.Settings.Settings.IsViewerControlLoading;
+
         public RelayCommand<object> OpenContainingFolderCommand => new RelayCommand<object>(a =>
         {
             if (SelectedGroup?.SelectedScreenshot?.CanBeOpened ?? false)
@@ -59,7 +63,7 @@ namespace ScreenshotUtilities.ViewModels
                 return;
             }
 
-            SelectedGroup.OpenContainingFolder();
+            SelectedGroup?.OpenContainingFolder();
         });
 
         public RelayCommand<object> OpenInAssociatedApplicationCommand => new RelayCommand<object>(a => SelectedGroup?.SelectedScreenshot?.OpenInAssociatedApplication());
@@ -117,6 +121,11 @@ namespace ScreenshotUtilities.ViewModels
                 ? Visibility.Visible
                 : Visibility.Collapsed;
 
+        // The virtual screen width covers the widest possible strip; the panel clips the rest.
+        public IEnumerable<int> StandIns => Enumerable.Range(0, StandInCount(SystemParameters.VirtualScreenWidth, ThumbnailHeight));
+
+        public double StandInWidth => ThumbnailHeight * 16 / 9;
+
         public double ThumbnailHeight => _plugin.Settings.Settings.ThumbnailHeight;
 
         public static Window GetWindow(ScreenshotUtilities plugin, Game game)
@@ -149,6 +158,7 @@ namespace ScreenshotUtilities.ViewModels
         public void LoadScreenshots()
         {
             ResetViewModel();
+            OnPropertyChanged(nameof(IsLoading));
 
             if (!_plugin.Settings.Settings.IsViewerControlVisible && !_standaloneMode)
             {
@@ -166,6 +176,12 @@ namespace ScreenshotUtilities.ViewModels
         }
 
         public void ResetViewModel() => SelectedGroup = null;
+
+        // The + 4 is the 2 px margin on each side that real thumbnails have.
+        internal static int StandInCount(double width, double thumbnailHeight)
+            => width > 0 && thumbnailHeight > 0 && !double.IsInfinity(width) && !double.IsInfinity(thumbnailHeight)
+                ? (int)Math.Min(Math.Ceiling(width / (thumbnailHeight * 16 / 9 + 4)), int.MaxValue)
+                : 0;
 
         public async Task SetAs(FieldType type)
         {

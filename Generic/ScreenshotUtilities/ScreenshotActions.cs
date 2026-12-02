@@ -484,6 +484,19 @@ namespace ScreenshotUtilities
             catch (Exception ex)
             {
                 Log.Error(ex, $"Error preparing screenshots for {game.Name}");
+
+                if (refreshControl)
+                {
+                    // A failure here must not escape the catch, which swallowed errors before.
+                    try
+                    {
+                        plugin.ApplyLoadFailure(game.Id, cancellationToken);
+                    }
+                    catch (Exception applyEx)
+                    {
+                        Log.Error(applyEx, $"Error collapsing the screenshot viewer for {game.Name}");
+                    }
+                }
             }
         }
 

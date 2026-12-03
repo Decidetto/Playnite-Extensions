@@ -1,6 +1,6 @@
 [submodule "KNARZhelper"]
 	path = KNARZhelper
-	url = https://github.com/HerrKnarz/Playnite-KNARZhelper
+	url = https://github.com/Decidetto/Playnite-KNARZhelper
 [submodule "Jeshibu"]
 	path = Jeshibu
 	url = https://github.com/Jeshibu/PlayniteExtensions.git

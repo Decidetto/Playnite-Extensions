@@ -38,6 +38,12 @@ namespace ScreenshotUtilitiesIGDBProvider
 
         public async Task<bool> CleanUpAsync(Game game, CancellationToken cancellationToken) => await ScreenshotHelper.DeleteOrphanedJsonFiles(game.Id, Id);
 
+        public override void Dispose()
+        {
+            _client.Dispose();
+            base.Dispose();
+        }
+
         public async Task<bool> GetScreenshotsAsync(Game game, int daysSinceLastUpdate, bool forceUpdate, CancellationToken cancellationToken) => await FetchScreenshotsAsync(game, daysSinceLastUpdate, forceUpdate, null, cancellationToken);
 
         public string GetScreenshotSearchResult(Game game, string searchTerm)

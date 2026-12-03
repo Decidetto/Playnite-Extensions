@@ -7,7 +7,6 @@ using Playnite.SDK.Data;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Linq;
-using System.Windows;
 
 namespace ScreenshotUtilities.Models
 {
@@ -20,9 +19,7 @@ namespace ScreenshotUtilities.Models
 
     public class ProviderSettings : ObservableObject
     {
-        private bool? _alwaysCreateThumbnails = false;
         private int _daysUntilRefresh = 5;
-        private bool _downloadAutomatically = false;
         private ScreenshotFetchMode _fetchMode = ScreenshotFetchMode.Always;
         private int _priority = 1;
         private int _sortOrder = 1;
@@ -53,26 +50,11 @@ namespace ScreenshotUtilities.Models
                     TagWhenHavingScreenshots = items.First(i => i.Selected).Name;
                 });
 
-        public bool AlwaysCreateThumbnails
-        {
-            get => _alwaysCreateThumbnails ?? IsLocal;
-            set => SetValue(ref _alwaysCreateThumbnails, value);
-        }
-
         public int DaysUntilRefresh
         {
             get => _daysUntilRefresh;
             set => SetValue(ref _daysUntilRefresh, value < 0 ? 0 : value);
         }
-
-        public bool DownloadAutomatically
-        {
-            get => _downloadAutomatically;
-            set => SetValue(ref _downloadAutomatically, value);
-        }
-
-        [DontSerialize]
-        public Visibility DownloadAutomaticallyVisibility => IsLocal ? Visibility.Collapsed : Visibility.Visible;
 
         public ScreenshotFetchMode FetchMode
         {
@@ -106,11 +88,6 @@ namespace ScreenshotUtilities.Models
             get => _tagWhenHavingScreenshots;
             set => SetValue(ref _tagWhenHavingScreenshots, value);
         }
-
-        [DontSerialize]
-        public string ThumbnailDescription => IsLocal
-            ? ResourceProvider.GetString("LOCScreenshotUtilitiesSettingsAlwaysCreateThumbnailsDescriptionLocal")
-            : ResourceProvider.GetString("LOCScreenshotUtilitiesSettingsAlwaysCreateThumbnailsDescription");
     }
 
     /// <summary>

@@ -51,15 +51,22 @@
     </UserControl.Resources>
 
     <Grid x:Name="FullScreenGrid">
-        <Image Source="{Binding SelectedGroup.SelectedScreenshot.DisplayPath, Converter={StaticResource LocalFileImageConverter}}"
-               RenderOptions.BitmapScalingMode="Fant"
+        <!-- PreviewPath is the file for local screenshots and never a URL; web images show CurrentImage. -->
+        <Image RenderOptions.BitmapScalingMode="Fant"
                Stretch="Uniform"
                Margin="0">
             <Image.Style>
                 <Style TargetType="Image">
                     <Setter Property="Visibility"
                             Value="Visible" />
+                    <Setter Property="Source"
+                            Value="{Binding SelectedGroup.SelectedScreenshot.PreviewPath, Converter={StaticResource LocalFileImageConverter}}" />
                     <Style.Triggers>
+                        <DataTrigger Binding="{Binding SelectedGroup.SelectedScreenshot.PathIsUrl}"
+                                     Value="True">
+                            <Setter Property="Source"
+                                    Value="{Binding CurrentImage}" />
+                        </DataTrigger>
                         <DataTrigger Binding="{Binding SelectedGroup.SelectedScreenshot.IsVideo}"
                                      Value="True">
                             <Setter Property="Visibility"
@@ -70,8 +77,8 @@
             </Image.Style>
         </Image>
 
+        <!-- Local videos (IsVideo) play their file, web videos their downloaded session file (CurrentVideoFile); a web video URL never reaches the player. -->
         <MediaElement x:Name="mediaElement"
-                      Source="{Binding SelectedGroup.SelectedScreenshot.VideoPath}"
                       LoadedBehavior="Play"
                       UnloadedBehavior="Manual"
                       Stretch="Uniform"
@@ -79,17 +86,57 @@
             <MediaElement.Style>
                 <Style TargetType="MediaElement">
                     <Setter Property="Visibility"
-                            Value="Visible" />
+                            Value="Collapsed" />
                     <Style.Triggers>
-                        <DataTrigger Binding="{Binding SelectedGroup.SelectedScreenshot.IsVideo}"
-                                     Value="False">
+                        <DataTrigger Binding="{Binding SelectedGroup.SelectedScreenshot.PathIsUrl}"
+                                     Value="True">
                             <Setter Property="Visibility"
-                                    Value="Collapsed" />
+                                    Value="Visible" />
+                            <Setter Property="Source"
+                                    Value="{Binding CurrentVideoFile}" />
+                        </DataTrigger>
+                        <DataTrigger Binding="{Binding SelectedGroup.SelectedScreenshot.IsVideo}"
+                                     Value="True">
+                            <Setter Property="Visibility"
+                                    Value="Visible" />
+                            <Setter Property="Source"
+                                    Value="{Binding SelectedGroup.SelectedScreenshot.VideoPath}" />
                         </DataTrigger>
                     </Style.Triggers>
                 </Style>
             </MediaElement.Style>
         </MediaElement>
+
+        <ProgressBar IsIndeterminate="True"
+                     IsHitTestVisible="False"
+                     Width="200"
+                     Height="6"
+                     Margin="0,30,0,0"
+                     VerticalAlignment="Top"
+                     HorizontalAlignment="Center"
+                     Visibility="{Binding IsLoading, Converter={StaticResource BooleanToVisibilityConverter}}" />
+
+        <TextBlock Text="{Binding ErrorMessage}"
+                   IsHitTestVisible="False"
+                   Margin="0,0,0,30"
+                   VerticalAlignment="Bottom"
+                   HorizontalAlignment="Center"
+                   Foreground="{DynamicResource TextBrush}"
+                   Background="{DynamicResource WindowBackgourndBrush}"
+                   Padding="10,5">
+            <TextBlock.Style>
+                <Style TargetType="TextBlock"
+                       BasedOn="{StaticResource {x:Type TextBlock}}">
+                    <Style.Triggers>
+                        <DataTrigger Binding="{Binding ErrorMessage}"
+                                     Value="{x:Null}">
+                            <Setter Property="Visibility"
+                                    Value="Collapsed" />
+                        </DataTrigger>
+                    </Style.Triggers>
+                </Style>
+            </TextBlock.Style>
+        </TextBlock>
 
         <Grid>
             <Grid.RowDefinitions>

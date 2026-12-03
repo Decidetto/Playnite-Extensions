@@ -1,4 +1,5 @@
 ﻿using KNARZhelper;
+using KNARZhelper.FilesCommon;
 using KNARZhelper.MetadataCommon.Enum;
 using KNARZhelper.ScreenshotsCommon.Models;
 using Playnite.SDK;
@@ -6,6 +7,8 @@ using Playnite.SDK.Models;
 using ScreenshotUtilities.Controls;
 using System;
 using System.Collections.Generic;
+using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 
@@ -33,7 +36,7 @@ namespace ScreenshotUtilities.ViewModels
 
         public double ButtonHeight => _plugin.Settings.Settings.ThumbnailHeight + 10;
 
-        public RelayCommand<object> CopyToClipboardCommand => new RelayCommand<object>(a => SelectedGroup?.SelectedScreenshot?.CopyToClipboard());
+        public RelayCommand<object> CopyToClipboardCommand => new RelayCommand<object>(a => _ = CopyToClipboardAsync());
 
         public double DockPanelHeight => _plugin.Settings.Settings.ThumbnailHeight + 30;
 
@@ -48,6 +51,9 @@ namespace ScreenshotUtilities.ViewModels
             }
         }
 
+        // The standalone window never shows stand-ins, nor does a theme-hosted control with the setting off.
+        public bool IsLoading => !_standaloneMode && _plugin.Settings.Settings.DisplayViewerControl && _plugin.Settings.Settings.IsViewerControlLoading;
+
         public RelayCommand<object> OpenContainingFolderCommand => new RelayCommand<object>(a =>
         {
             if (SelectedGroup?.SelectedScreenshot?.CanBeOpened ?? false)
@@ -57,7 +63,7 @@ namespace ScreenshotUtilities.ViewModels
                 return;
             }
 
-            SelectedGroup.OpenContainingFolder();
+            SelectedGroup?.OpenContainingFolder();
         });
 
         public RelayCommand<object> OpenInAssociatedApplicationCommand => new RelayCommand<object>(a => SelectedGroup?.SelectedScreenshot?.OpenInAssociatedApplication());
@@ -111,9 +117,14 @@ namespace ScreenshotUtilities.ViewModels
         public Visibility SetAsLogoVisibility
             => AddonInteractions.IsExtraMetadataLoaderInstalled()
                 && SelectedGroup?.SelectedScreenshot != null
-                && SelectedGroup.SelectedScreenshot.DisplayPath.EndsWith(".png")
+                && string.Equals(FileHelper.GetFileExtensionFromUrl(SelectedGroup.SelectedScreenshot.Path), ".png", StringComparison.OrdinalIgnoreCase)
                 ? Visibility.Visible
                 : Visibility.Collapsed;
+
+        // The virtual screen width covers the widest possible strip; the panel clips the rest.
+        public IEnumerable<int> StandIns => Enumerable.Range(0, StandInCount(SystemParameters.VirtualScreenWidth, ThumbnailHeight));
+
+        public double StandInWidth => ThumbnailHeight * 16 / 9;
 
         public double ThumbnailHeight => _plugin.Settings.Settings.ThumbnailHeight;
 
@@ -147,6 +158,7 @@ namespace ScreenshotUtilities.ViewModels
         public void LoadScreenshots()
         {
             ResetViewModel();
+            OnPropertyChanged(nameof(IsLoading));
 
             if (!_plugin.Settings.Settings.IsViewerControlVisible && !_standaloneMode)
             {
@@ -165,23 +177,69 @@ namespace ScreenshotUtilities.ViewModels
 
         public void ResetViewModel() => SelectedGroup = null;
 
+        // The + 4 is the 2 px margin on each side that real thumbnails have.
+        internal static int StandInCount(double width, double thumbnailHeight)
+            => width > 0 && thumbnailHeight > 0 && !double.IsInfinity(width) && !double.IsInfinity(thumbnailHeight)
+                ? (int)Math.Min(Math.Ceiling(width / (thumbnailHeight * 16 / 9 + 4)), int.MaxValue)
+                : 0;
+
         public async Task SetAs(FieldType type)
         {
-            if (SelectedGroup?.SelectedScreenshot is null || _gameId == default)
+            var screenshot = SelectedGroup?.SelectedScreenshot;
+
+            if (screenshot is null || _gameId == default)
             {
                 return;
             }
 
-            if ((!SelectedGroup.SelectedScreenshot.CanBeOpened)
-                && (string.IsNullOrEmpty(SelectedGroup.BasePath)
-                    || !await SelectedGroup.SelectedScreenshot.DownloadAsync(SelectedGroup.BasePath)))
+            try
+            {
+                var game = API.Instance.Database.Games.Get(GameId);
+
+                if (!IsWebImage(screenshot))
+                {
+                    screenshot.SetAs(game, type);
+                    return;
+                }
+
+                // Web images go through a temp file that is deleted right after Playnite copied it.
+                await ScreenshotActions.WithTempFileAsync(screenshot.Path, FileDownloader.Instance(), FullResImageCache.TempFolder,
+                    file => screenshot.SetAs(game, type, file), CancellationToken.None);
+            }
+            catch (Exception ex)
+            {
+                Log.Error(ex, $"Error setting screenshot {screenshot.Path} as {type}");
+            }
+        }
+
+        // Same rule as the menu's visibility (CanBeCopied), so the two can't drift.
+        private static bool IsWebImage(Screenshot screenshot) => screenshot.PathIsUrl && screenshot.CanBeCopied;
+
+        private async Task CopyToClipboardAsync()
+        {
+            var screenshot = SelectedGroup?.SelectedScreenshot;
+
+            if (screenshot is null)
             {
                 return;
             }
 
-            var game = API.Instance.Database.Games.Get(GameId);
+            try
+            {
+                if (!IsWebImage(screenshot))
+                {
+                    screenshot.CopyToClipboard();
+                    return;
+                }
 
-            SelectedGroup.SelectedScreenshot.SetAs(game, type);
+                // Fetched live and kept only as the clipboard bitmap, never as a file.
+                var bytes = await FileDownloader.Instance().DownloadFileAsync(new Uri(screenshot.Path), CancellationToken.None);
+                Clipboard.SetImage(ImageDecoding.FromBytes(bytes));
+            }
+            catch (Exception ex)
+            {
+                Log.Error(ex, $"Error copying screenshot {screenshot.Path} to the clipboard");
+            }
         }
 
         private static void OnWindowClosing(object sender, System.ComponentModel.CancelEventArgs e)

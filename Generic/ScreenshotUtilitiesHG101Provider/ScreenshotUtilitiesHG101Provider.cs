@@ -7,6 +7,7 @@ using Playnite.SDK.Events;
 using Playnite.SDK.Models;
 using Playnite.SDK.Plugins;
 using System;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace ScreenshotUtilitiesHG101Provider
@@ -31,9 +32,9 @@ namespace ScreenshotUtilitiesHG101Provider
         public bool SupportsAutomaticScreenshots { get; set; } = true;
         public bool SupportsScreenshotSearch { get; set; } = true;
 
-        public async Task<bool> CleanUpAsync(Game game) => await ScreenshotHelper.DeleteOrphanedJsonFiles(game.Id, Id);
+        public async Task<bool> CleanUpAsync(Game game, CancellationToken cancellationToken) => await ScreenshotHelper.DeleteOrphanedJsonFiles(game.Id, Id);
 
-        public async Task<bool> FetchScreenshotsAsync(Game game, int daysSinceLastUpdate, bool forceUpdate, string identifier = default)
+        public async Task<bool> FetchScreenshotsAsync(Game game, int daysSinceLastUpdate, bool forceUpdate, string identifier, CancellationToken cancellationToken)
         {
             try
             {
@@ -80,11 +81,15 @@ namespace ScreenshotUtilitiesHG101Provider
                     screenshotGroup.Screenshots.Clear();
                 }
 
-                var updated = await HG101Parser.LoadScreenshotsAsync(screenshotGroup);
+                var updated = await HG101Parser.LoadScreenshotsAsync(screenshotGroup, cancellationToken);
 
                 ScreenshotHelper.SaveScreenshotGroupJson(game, screenshotGroup);
 
                 return updated;
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
             }
             catch (Exception ex)
             {
@@ -93,13 +98,13 @@ namespace ScreenshotUtilitiesHG101Provider
             }
         }
 
-        public async Task<bool> GetScreenshotsAsync(Game game, int daysSinceLastUpdate, bool forceUpdate) => await FetchScreenshotsAsync(game, daysSinceLastUpdate, forceUpdate);
+        public async Task<bool> GetScreenshotsAsync(Game game, int daysSinceLastUpdate, bool forceUpdate, CancellationToken cancellationToken) => await FetchScreenshotsAsync(game, daysSinceLastUpdate, forceUpdate, null, cancellationToken);
 
         public string GetScreenshotSearchResult(Game game, string searchTerm) => HG101Parser.GetScreenshotSearchResult(searchTerm);
 
-        public async Task<bool> GetScreenshotsManualAsync(Game game, string gameIdentifier) => await FetchScreenshotsAsync(game, 0, true, gameIdentifier);
+        public async Task<bool> GetScreenshotsManualAsync(Game game, string gameIdentifier, CancellationToken cancellationToken) => await FetchScreenshotsAsync(game, 0, true, gameIdentifier, cancellationToken);
 
-        public async Task<bool> HandleGameStoppedAsync(Game game) => false;
+        public async Task<bool> HandleGameStoppedAsync(Game game, CancellationToken cancellationToken) => false;
 
         public override void OnApplicationStarted(OnApplicationStartedEventArgs args)
         {

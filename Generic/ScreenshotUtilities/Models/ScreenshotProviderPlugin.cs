@@ -6,13 +6,20 @@ using Playnite.SDK.Models;
 using Playnite.SDK.Plugins;
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Reflection;
+using System.Runtime.ExceptionServices;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace ScreenshotUtilities.Models
 {
     public class ScreenshotProviderPlugin : IScreenshotProviderPlugin
     {
+        private readonly bool _cleanUpTakesToken;
+        private readonly bool _getScreenshotsManualTakesToken;
+        private readonly bool _getScreenshotsTakesToken;
+        private readonly bool _handleGameStoppedTakesToken;
         private readonly MethodInfo _methodInfoCleanUpAsync = null;
         private readonly MethodInfo _methodInfoGetScreenshotsAsync = null;
         private readonly MethodInfo _methodInfoGetScreenshotSearchResults = null;
@@ -20,7 +27,6 @@ namespace ScreenshotUtilities.Models
         private readonly MethodInfo _methodInfoHandleGameStoppedAsync = null;
         private readonly Plugin _plugin;
         private Game _game = null;
-        private ScreenshotSearchResult _screenshotSearchResult = null;
 
         public ScreenshotProviderPlugin(Plugin plugin)
         {
@@ -30,7 +36,7 @@ namespace ScreenshotUtilities.Models
 
             var propertyInfoName = type.GetProperty("ProviderName");
 
-            ProviderName = propertyInfoName != null ? (string)propertyInfoName.GetValue(_plugin, null) : type.Name;
+            ProviderName = propertyInfoName != null ? Unwrap(() => (string)propertyInfoName.GetValue(_plugin, null)) : type.Name;
 
             _methodInfoCleanUpAsync = type.GetMethod("CleanUpAsync");
             _methodInfoGetScreenshotsAsync = type.GetMethod("GetScreenshotsAsync");
@@ -38,25 +44,30 @@ namespace ScreenshotUtilities.Models
             _methodInfoGetScreenshotsManualAsync = type.GetMethod("GetScreenshotsManualAsync");
             _methodInfoHandleGameStoppedAsync = type.GetMethod("HandleGameStoppedAsync");
 
+            _cleanUpTakesToken = TakesToken(_methodInfoCleanUpAsync);
+            _getScreenshotsTakesToken = TakesToken(_methodInfoGetScreenshotsAsync);
+            _getScreenshotsManualTakesToken = TakesToken(_methodInfoGetScreenshotsManualAsync);
+            _handleGameStoppedTakesToken = TakesToken(_methodInfoHandleGameStoppedAsync);
+
             var propertyInfoIsLocalProvider = type.GetProperty("IsLocalProvider");
 
             if (propertyInfoIsLocalProvider != null)
             {
-                IsLocalProvider = (bool)propertyInfoIsLocalProvider.GetValue(_plugin, null);
+                IsLocalProvider = Unwrap(() => (bool)propertyInfoIsLocalProvider.GetValue(_plugin, null));
             }
 
             var propertyInfoAutomaticScreenshots = type.GetProperty("SupportsAutomaticScreenshots");
 
             if (propertyInfoAutomaticScreenshots != null)
             {
-                SupportsAutomaticScreenshots = (bool)propertyInfoAutomaticScreenshots.GetValue(_plugin, null);
+                SupportsAutomaticScreenshots = Unwrap(() => (bool)propertyInfoAutomaticScreenshots.GetValue(_plugin, null));
             }
 
             var propertyInfoScreenshotSearch = type.GetProperty("SupportsScreenshotSearch");
 
             if (propertyInfoScreenshotSearch != null)
             {
-                SupportsScreenshotSearch = (bool)propertyInfoScreenshotSearch.GetValue(_plugin, null);
+                SupportsScreenshotSearch = Unwrap(() => (bool)propertyInfoScreenshotSearch.GetValue(_plugin, null));
             }
         }
 
@@ -66,27 +77,24 @@ namespace ScreenshotUtilities.Models
         public bool SupportsAutomaticScreenshots { get; set; } = false;
         public bool SupportsScreenshotSearch { get; set; } = false;
 
-        public async Task<bool> CleanUpAsync(Game game)
+        public async Task<bool> CleanUpAsync(Game game, CancellationToken cancellationToken)
         {
-            var parametersArray = new object[] { game };
+            if (_methodInfoCleanUpAsync == null)
+            {
+                return false;
+            }
 
-            var resultTask = (Task<bool>)_methodInfoCleanUpAsync.Invoke(_plugin, parametersArray);
-
-            return await resultTask;
+            return await Invoke(_methodInfoCleanUpAsync, _cleanUpTakesToken, cancellationToken, game);
         }
 
-        public async Task<bool> GetScreenshotsAsync(Game game, int daysSinceLastUpdate, bool forceUpdate)
+        public async Task<bool> GetScreenshotsAsync(Game game, int daysSinceLastUpdate, bool forceUpdate, CancellationToken cancellationToken)
         {
             if (!SupportsAutomaticScreenshots || _methodInfoGetScreenshotsAsync == null)
             {
                 return false;
             }
 
-            var parametersArray = new object[] { game, daysSinceLastUpdate, forceUpdate };
-
-            var resultTask = (Task<bool>)_methodInfoGetScreenshotsAsync.Invoke(_plugin, parametersArray);
-
-            return await resultTask;
+            return await Invoke(_methodInfoGetScreenshotsAsync, _getScreenshotsTakesToken, cancellationToken, game, daysSinceLastUpdate, forceUpdate);
         }
 
         public string GetScreenshotSearchResult(Game game, string searchTerm)
@@ -96,23 +104,17 @@ namespace ScreenshotUtilities.Models
                 return null;
             }
 
-            var parametersArray = new object[] { game, searchTerm };
-
-            return (string)_methodInfoGetScreenshotSearchResults.Invoke(_plugin, parametersArray);
+            return Unwrap(() => (string)_methodInfoGetScreenshotSearchResults.Invoke(_plugin, new object[] { game, searchTerm }));
         }
 
-        public async Task<bool> GetScreenshotsManualAsync(Game game, string gameIdentifier)
+        public async Task<bool> GetScreenshotsManualAsync(Game game, string gameIdentifier, CancellationToken cancellationToken)
         {
-            if (!SupportsScreenshotSearch || _methodInfoGetScreenshotsManualAsync == null || _screenshotSearchResult == null)
+            if (!SupportsScreenshotSearch || _methodInfoGetScreenshotsManualAsync == null || string.IsNullOrEmpty(gameIdentifier))
             {
                 return false;
             }
 
-            var parametersArray = new object[] { game, gameIdentifier == default ? _screenshotSearchResult.Identifier : gameIdentifier };
-
-            var resultTask = (Task<bool>)_methodInfoGetScreenshotsManualAsync.Invoke(_plugin, parametersArray);
-
-            return await resultTask;
+            return await Invoke(_methodInfoGetScreenshotsManualAsync, _getScreenshotsManualTakesToken, cancellationToken, game, gameIdentifier);
         }
 
         public List<GenericItemOption> GetSearchResults(string searchTerm)
@@ -138,29 +140,56 @@ namespace ScreenshotUtilities.Models
             return genericResult;
         }
 
-        public async Task<bool> HandleGameStoppedAsync(Game game)
+        public async Task<bool> HandleGameStoppedAsync(Game game, CancellationToken cancellationToken)
         {
             if (_methodInfoHandleGameStoppedAsync == null)
             {
                 return false;
             }
 
-            var parametersArray = new object[] { game };
-
-            var resultTask = (Task<bool>)_methodInfoHandleGameStoppedAsync.Invoke(_plugin, parametersArray);
-
-            return await resultTask;
+            return await Invoke(_methodInfoHandleGameStoppedAsync, _handleGameStoppedTakesToken, cancellationToken, game);
         }
 
-        public void Search(Game game)
+        // Providers built against the old interface have no token parameter, so they get called without it.
+        private static bool TakesToken(MethodInfo method)
+            => method?.GetParameters().LastOrDefault()?.ParameterType == typeof(CancellationToken);
+
+        private Task<bool> Invoke(MethodInfo method, bool takesToken, CancellationToken cancellationToken, params object[] parameters)
+        {
+            if (takesToken)
+            {
+                parameters = parameters.Concat(new object[] { cancellationToken }).ToArray();
+            }
+
+            return Unwrap(() => (Task<bool>)method.Invoke(_plugin, parameters));
+        }
+
+        // Every reflection call goes through here, so callers see the provider's own exception.
+        private static T Unwrap<T>(Func<T> call)
+        {
+            try
+            {
+                return call();
+            }
+            catch (TargetInvocationException ex) when (ex.InnerException != null)
+            {
+                ExceptionDispatchInfo.Capture(ex.InnerException).Throw();
+                throw;
+            }
+        }
+
+        /// <returns>The chosen game identifier, or null if the dialog was cancelled.</returns>
+        public string Search(Game game)
         {
             _game = game;
 
-            _screenshotSearchResult = (ScreenshotSearchResult)API.Instance.Dialogs.ChooseItemWithSearch(
+            var searchResult = (ScreenshotSearchResult)API.Instance.Dialogs.ChooseItemWithSearch(
                 new List<GenericItemOption>(),
                 GetSearchResults,
                 _game.Name,
                 $"{ResourceProvider.GetString("LOCScreenshotUtilitiesDialogSearchGame")} ({ProviderName})");
+
+            return searchResult?.Identifier;
         }
     }
 }

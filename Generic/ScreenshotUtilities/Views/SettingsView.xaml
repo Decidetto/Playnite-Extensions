@@ -151,65 +151,8 @@
                                              MinWidth="100" />
                                 </DockPanel>
                             </c:SettingsOption>
-
-                            <CheckBox IsChecked="{Binding DownloadAutomatically}"
-                                      Margin="0, 0, 0, 5"
-                                      Content="{DynamicResource LOCScreenshotUtilitiesSettingsAutomaticDownload}"
-                                      Visibility="{Binding DownloadAutomaticallyVisibility}" />
-                            <TextBlock Text="{DynamicResource LOCScreenshotUtilitiesSettingsAutomaticDownloadDescription}"
-                                       Style="{StaticResource SettingsDescription}"
-                                       Visibility="{Binding DownloadAutomaticallyVisibility}"
-                                       Margin="0, 0, 0, 15" />
-
-                            <CheckBox IsChecked="{Binding AlwaysCreateThumbnails}"
-                                      Margin="0, 0, 0, 5"
-                                      Content="{DynamicResource LOCScreenshotUtilitiesSettingsAlwaysCreateThumbnails}" />
-                            <TextBlock Text="{Binding ThumbnailDescription}"
-                                       Style="{StaticResource SettingsDescription}" />
                         </StackPanel>
                     </DockPanel>
-                </DockPanel>
-            </c:SettingsSection>
-
-            <c:SettingsSection Heading="{DynamicResource LOCScreenshotUtilitiesSettingsSectionDownloadFilter}"
-                               Description="{DynamicResource LOCScreenshotUtilitiesSettingsSectionDownloadFilterDescription}"
-                               DockPanel.Dock="Top">
-                <DockPanel>
-                    <StackPanel Orientation="Horizontal"
-                                DockPanel.Dock="Bottom">
-                        <Button Content="&#xec3e; &#xef36;"
-                                Style="{StaticResource KNARZIconButton}"
-                                ToolTip="{DynamicResource LOCCategoryLabel}"
-                                Margin="0,0,10,0"
-                                Command="{Binding AddCategoryCommand}" />
-                        <Button Content="&#xec3e; &#xf004;"
-                                Style="{StaticResource KNARZIconButton}"
-                                ToolTip="{DynamicResource LOCTagLabel}"
-                                Margin="0,0,10,0"
-                                Command="{Binding AddTagCommand}" />
-                        <Button Content="&#xec53;"
-                                Style="{StaticResource KNARZIconButton}"
-                                ToolTip="{DynamicResource LOCRemoveTitle}"
-                                Margin="0,0,0,0"
-                                Command="{Binding RemoveFromListCommand}"
-                                CommandParameter="{Binding SelectedItems, ElementName=LbDownloadFilter}" />
-                    </StackPanel>
-                    <ListBox Name="LbDownloadFilter"
-                             HorizontalContentAlignment="Stretch"
-                             VerticalContentAlignment="Stretch"
-                             Margin="0, 0, 0, 10"
-                             MinHeight="100"
-                             DockPanel.Dock="Top"
-                             VerticalAlignment="Stretch"
-                             SelectionMode="Extended"
-                             ItemsSource="{Binding Settings.DownloadFilter}">
-                        <ListBox.ItemTemplate>
-                            <DataTemplate>
-                                <TextBlock Text="{Binding TypeAndName}"
-                                           Margin="5" />
-                            </DataTemplate>
-                        </ListBox.ItemTemplate>
-                    </ListBox>
                 </DockPanel>
             </c:SettingsSection>
         </DockPanel>

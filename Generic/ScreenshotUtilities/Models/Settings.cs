@@ -15,9 +15,9 @@ namespace ScreenshotUtilities.Models
         private bool _debug = true;
         private bool _displayButtonControl = true;
         private bool _displayViewerControl = true;
-        private ObservableCollection<MetadataObject> _downloadFilter = new ObservableCollection<MetadataObject>();
         private bool _fetchForNewGames = false;
         private bool _isButtonControlVisible = false;
+        private bool _isViewerControlLoading = false;
         private bool _isViewerControlVisible = false;
         private DateTime _lastAutoLibUpdate = DateTime.MinValue;
         private Dictionary<string, ProviderSettings> _providerSettings = new Dictionary<string, ProviderSettings>();
@@ -55,7 +55,7 @@ namespace ScreenshotUtilities.Models
 
         [DontSerialize]
         public ScreenshotGroup CurrentLocalScreenshotGroup
-            => _currentScreenshotGroups.FirstOrDefault(g => g.Provider.Id == Guid.Parse("a049eff8-fd41-4dbc-9e35-01acc6b1a0cb"));
+            => _currentScreenshotGroups.FirstOrDefault(g => g.Provider?.Id == Guid.Parse("a049eff8-fd41-4dbc-9e35-01acc6b1a0cb"));
 
         [DontSerialize]
         public ScreenshotGroups CurrentScreenshotGroups
@@ -65,7 +65,7 @@ namespace ScreenshotUtilities.Models
 
         [DontSerialize]
         public ObservableCollection<ScreenshotGroup> CurrentStoreScreenshotGroups
-            => _currentScreenshotGroups.Where(g => g.Provider.Id != Guid.Parse("a049eff8-fd41-4dbc-9e35-01acc6b1a0cb")).ToObservable();
+            => _currentScreenshotGroups.Where(g => g.Provider != null && g.Provider.Id != Guid.Parse("a049eff8-fd41-4dbc-9e35-01acc6b1a0cb")).ToObservable();
 
         public bool Debug
         {
@@ -85,12 +85,6 @@ namespace ScreenshotUtilities.Models
             set => SetValue(ref _displayViewerControl, value);
         }
 
-        public ObservableCollection<MetadataObject> DownloadFilter
-        {
-            get => _downloadFilter;
-            set => SetValue(ref _downloadFilter, value);
-        }
-
         public bool FetchForNewGames
         {
             get => _fetchForNewGames;
@@ -106,6 +100,13 @@ namespace ScreenshotUtilities.Models
         {
             get => _isButtonControlVisible;
             set => SetValue(ref _isButtonControlVisible, value);
+        }
+
+        [DontSerialize]
+        public bool IsViewerControlLoading
+        {
+            get => _isViewerControlLoading;
+            set => SetValue(ref _isViewerControlLoading, value);
         }
 
         [DontSerialize]

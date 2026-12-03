@@ -11,6 +11,7 @@ using Playnite.SDK.Plugins;
 using System;
 using System.Linq;
 using System.Net;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace ScreenshotUtilitiesKLOVProvider
@@ -19,9 +20,6 @@ namespace ScreenshotUtilitiesKLOVProvider
     {
         private const string _websiteName = "Killer List Of Video Games";
         private const string _websiteUrl = "https://www.arcade-museum.com/Videogame/";
-
-        private Game _game;
-        private ScreenshotGroup _screenshotGroup;
 
         public ScreenshotUtilitiesKLOVProvider(IPlayniteAPI api) : base(api)
         {
@@ -37,9 +35,9 @@ namespace ScreenshotUtilitiesKLOVProvider
         public bool SupportsAutomaticScreenshots { get; set; } = true;
         public bool SupportsScreenshotSearch { get; set; } = false;
 
-        public async Task<bool> CleanUpAsync(Game game) => await ScreenshotHelper.DeleteOrphanedJsonFiles(game.Id, Id);
+        public async Task<bool> CleanUpAsync(Game game, CancellationToken cancellationToken) => await ScreenshotHelper.DeleteOrphanedJsonFiles(game.Id, Id);
 
-        public async Task<bool> FetchScreenshotsAsync(Game game, int daysSinceLastUpdate, bool forceUpdate)
+        public async Task<bool> FetchScreenshotsAsync(Game game, int daysSinceLastUpdate, bool forceUpdate, CancellationToken cancellationToken)
         {
             try
             {
@@ -49,18 +47,13 @@ namespace ScreenshotUtilitiesKLOVProvider
                     return false;
                 }
 
-                // set game and load the file.
-                _game = game;
-
-                var fileExists = false;
-
-                (fileExists, _screenshotGroup) = ScreenshotHelper.LoadGroup(game, _websiteName, Id);
+                var (_, screenshotGroup) = ScreenshotHelper.LoadGroup(game, _websiteName, Id);
 
                 // return if we don't want to force an update and the last update was inside the
                 // days configured.
                 if (!forceUpdate
-                    && _screenshotGroup.LastUpdate != null
-                    && (_screenshotGroup.LastUpdate > DateTime.Now.AddDays(daysSinceLastUpdate * -1)))
+                    && screenshotGroup.LastUpdate != null
+                    && (screenshotGroup.LastUpdate > DateTime.Now.AddDays(daysSinceLastUpdate * -1)))
                 {
                     return false;
                 }
@@ -69,7 +62,7 @@ namespace ScreenshotUtilitiesKLOVProvider
 
                 if (link != null)
                 {
-                    _screenshotGroup.GameIdentifier = link.Url;
+                    screenshotGroup.GameIdentifier = link.Url;
                 }
                 else
                 {
@@ -87,17 +80,21 @@ namespace ScreenshotUtilitiesKLOVProvider
                         return false;
                     }
 
-                    if (string.IsNullOrEmpty(_screenshotGroup.GameIdentifier))
+                    if (string.IsNullOrEmpty(screenshotGroup.GameIdentifier))
                     {
-                        _screenshotGroup.GameIdentifier = $"{_websiteUrl}{searchName}";
+                        screenshotGroup.GameIdentifier = $"{_websiteUrl}{searchName}";
                     }
                 }
 
-                var updated = await LoadScreenshotsFromSourceAsync();
+                var updated = await LoadScreenshotsFromSourceAsync(screenshotGroup, cancellationToken);
 
-                ScreenshotHelper.SaveScreenshotGroupJson(game, _screenshotGroup);
+                ScreenshotHelper.SaveScreenshotGroupJson(game, screenshotGroup);
 
                 return updated;
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
             }
             catch (Exception ex)
             {
@@ -106,23 +103,23 @@ namespace ScreenshotUtilitiesKLOVProvider
             }
         }
 
-        public async Task<bool> GetScreenshotsAsync(Game game, int daysSinceLastUpdate, bool forceUpdate) => await FetchScreenshotsAsync(game, daysSinceLastUpdate, forceUpdate);
+        public async Task<bool> GetScreenshotsAsync(Game game, int daysSinceLastUpdate, bool forceUpdate, CancellationToken cancellationToken) => await FetchScreenshotsAsync(game, daysSinceLastUpdate, forceUpdate, cancellationToken);
 
         public string GetScreenshotSearchResult(Game game, string searchTerm) => throw new NotImplementedException();
 
-        public Task<bool> GetScreenshotsManualAsync(Game game, string gameIdentifier) => throw new NotImplementedException();
+        public Task<bool> GetScreenshotsManualAsync(Game game, string gameIdentifier, CancellationToken cancellationToken) => throw new NotImplementedException();
 
-        public async Task<bool> HandleGameStoppedAsync(Game game) => false;
+        public async Task<bool> HandleGameStoppedAsync(Game game, CancellationToken cancellationToken) => false;
 
-        public async Task<bool> LoadScreenshotsFromSourceAsync()
+        public async Task<bool> LoadScreenshotsFromSourceAsync(ScreenshotGroup screenshotGroup, CancellationToken cancellationToken)
         {
-            var url = _screenshotGroup.GameIdentifier;
+            var url = screenshotGroup.GameIdentifier;
 
             var updated = false;
 
             try
             {
-                var urlLoadResult = await WebHelperAgility.LoadHtmlDocumentAsync(url);
+                var urlLoadResult = await WebHelperAgility.LoadHtmlDocumentAsync(url, cancellationToken: cancellationToken);
 
                 if (urlLoadResult.StatusCode != HttpStatusCode.OK || urlLoadResult.PageText.IsNullOrEmpty())
                 {
@@ -188,11 +185,11 @@ namespace ScreenshotUtilitiesKLOVProvider
                         : name.Contains("Memorabilia") ? MediaType.Artwork
                         : MediaType.Unknown;
 
-                    var screenshot = _screenshotGroup.Screenshots.FirstOrDefault(es => es.Path.Equals(imageUrl));
+                    var screenshot = screenshotGroup.Screenshots.FirstOrDefault(es => es.Path.Equals(imageUrl));
 
                     if (screenshot == default)
                     {
-                        _screenshotGroup.Screenshots.Add(new Screenshot(imageUrl)
+                        screenshotGroup.Screenshots.Add(new Screenshot(imageUrl)
                         {
                             ThumbnailPath = thumbNailUrl,
                             Name = name,
@@ -210,6 +207,10 @@ namespace ScreenshotUtilitiesKLOVProvider
                 }
 
                 updated = true;
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
             }
             catch (Exception ex)
             {

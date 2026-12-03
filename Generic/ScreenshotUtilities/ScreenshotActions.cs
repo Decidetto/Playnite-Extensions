@@ -1,4 +1,6 @@
 ﻿using KNARZhelper;
+using KNARZhelper.Controls;
+using KNARZhelper.FilesCommon;
 using KNARZhelper.MetadataCommon.DatabaseObjectTypes;
 using KNARZhelper.ScreenshotsCommon;
 using KNARZhelper.ScreenshotsCommon.Models;
@@ -8,7 +10,9 @@ using ScreenshotUtilities.Models;
 using ScreenshotUtilities.ViewModels;
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Forms;
@@ -18,7 +22,6 @@ namespace ScreenshotUtilities
     public enum ActionModifierType
     {
         None,
-        Download,
         RefreshScreenshots,
         RefreshThumbnails,
         Reset,
@@ -38,30 +41,38 @@ namespace ScreenshotUtilities
 
             if (games.Count == 1)
             {
+                var game = games[0];
+
                 switch (actionModifier)
                 {
-                    case ActionModifierType.Download:
-                        plugin.DownloadScreenshotsAsync(games[0], providerId);
-                        break;
-
                     case ActionModifierType.RefreshScreenshots:
-                        plugin.GetScreenshotsAsync(games[0], providerId);
+                        RunForGame(game, plugin, token => GetScreenshotsAsync(game, plugin, true, providerId, token));
                         break;
 
                     case ActionModifierType.RefreshThumbnails:
-                        plugin.RefreshThumbnailsAsync(games[0], providerId);
+                        RunForGame(game, plugin, token => RefreshThumbnailsAsync(game, plugin, providerId, token), clearImageCache: true);
                         break;
 
                     case ActionModifierType.Reset:
-                        plugin.ResetScreenshotsAsync(games[0], providerId);
+                        if (API.Instance.Dialogs.ShowMessage(
+                                ResourceProvider.GetString("LOCScreenshotUtilitiesDialogResetScreenshots"), string.Empty,
+                                MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes)
+                        {
+                            RunForGame(game, plugin, token => Task.FromResult(ResetScreenshots(game, providerId)));
+                        }
+
                         break;
 
                     case ActionModifierType.Ignore:
-                        SetGameToIgnore(games[0], plugin, providerId);
+                        RunForGame(game, plugin, token =>
+                        {
+                            SetGameToIgnore(game, plugin, providerId, token);
+                            return Task.CompletedTask;
+                        });
                         break;
 
                     case ActionModifierType.Initialize:
-                        PrepareScreenshotsAsync(games[0], plugin, true, false);
+                        RunForGame(game, plugin, token => Task.CompletedTask);
                         break;
                 }
 
@@ -78,11 +89,6 @@ namespace ScreenshotUtilities
 
                 switch (actionModifier)
                 {
-                    case ActionModifierType.Download:
-                        progressMessage = ResourceProvider.GetString("LOCScreenshotUtilitiesProgressDownload");
-                        resultMessage = "LOCScreenshotUtilitiesResultDownload";
-                        break;
-
                     case ActionModifierType.RefreshScreenshots:
                         progressMessage = ResourceProvider.GetString("LOCScreenshotUtilitiesProgressRefreshScreenshots");
                         resultMessage = "LOCScreenshotUtilitiesResultRefreshScreenshots";
@@ -131,6 +137,8 @@ namespace ScreenshotUtilities
 
                     API.Instance.Dialogs.ActivateGlobalProgress(activateGlobalProgress =>
                     {
+                        var cancellationToken = activateGlobalProgress.CancelToken;
+
                         try
                         {
                             activateGlobalProgress.ProgressMaxValue = games.Count;
@@ -140,23 +148,15 @@ namespace ScreenshotUtilities
                                 activateGlobalProgress.Text =
                                     $"{ResourceProvider.GetString("LOCScreenshotUtilitiesName")}{Environment.NewLine}{progressMessage}{Environment.NewLine}{game.Name}";
 
-                                if (activateGlobalProgress.CancelToken.IsCancellationRequested)
+                                if (cancellationToken.IsCancellationRequested)
                                 {
                                     break;
                                 }
 
                                 switch (actionModifier)
                                 {
-                                    case ActionModifierType.Download:
-                                        if (AsyncHelper.RunSync(async () => await DownloadScreenshotsAsync(game, plugin, providerId)))
-                                        {
-                                            gamesAffected++;
-                                        }
-
-                                        break;
-
                                     case ActionModifierType.RefreshScreenshots:
-                                        if (AsyncHelper.RunSync(async () => await GetScreenshotsAsync(game, plugin, !onNewGames, providerId)))
+                                        if (AsyncHelper.RunSync(async () => await GetScreenshotsAsync(game, plugin, !onNewGames, providerId, cancellationToken)))
                                         {
                                             gamesAffected++;
                                         }
@@ -165,7 +165,7 @@ namespace ScreenshotUtilities
 
                                     case ActionModifierType.RefreshThumbnails:
                                         if (AsyncHelper.RunSync(async () =>
-                                            await RefreshThumbnailsAsync(game, plugin, providerId)))
+                                            await RefreshThumbnailsAsync(game, plugin, providerId, cancellationToken)))
                                         {
                                             gamesAffected++;
                                         }
@@ -173,9 +173,7 @@ namespace ScreenshotUtilities
                                         break;
 
                                     case ActionModifierType.Reset:
-                                        var isSelected = game.Id == API.Instance.MainView.SelectedGames.FirstOrDefault().Id;
-
-                                        if (AsyncHelper.RunSync(async () => await ResetScreenshotsAsync(game, plugin, providerId, isSelected)))
+                                        if (ResetScreenshots(game, providerId))
                                         {
                                             gamesAffected++;
                                         }
@@ -183,26 +181,47 @@ namespace ScreenshotUtilities
                                         break;
 
                                     case ActionModifierType.Ignore:
-                                        SetGameToIgnore(game, plugin, providerId, false);
+                                        SetGameToIgnore(game, plugin, providerId, cancellationToken);
                                         gamesAffected++;
                                         break;
 
                                     case ActionModifierType.Initialize:
-                                        AsyncHelper.RunSync(async () => await PrepareScreenshotsAsync(game, plugin, true, false));
+                                        AsyncHelper.RunSync(async () => await PrepareScreenshotsAsync(game, plugin, true, false, cancellationToken));
                                         break;
                                 }
 
                                 activateGlobalProgress.CurrentProgressValue++;
                             }
+                        }
+                        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                        {
+                            // Cancelled in the progress dialog: not an error.
+                        }
+                        catch (Exception ex)
+                        {
+                            Log.Error(ex);
+                        }
 
-                            if (gamesAffected > 0 && !onNewGames)
+                        // Rebuilt thumbnails keep their paths, so drop the old bitmaps before any of these games is shown again.
+                        // Own try: it also runs after a cancel, since the games refreshed until then were rebuilt.
+                        try
+                        {
+                            if (actionModifier == ActionModifierType.RefreshThumbnails && gamesAffected > 0)
                             {
-                                plugin.RefreshControls();
+                                API.Instance.MainView.UIDispatcher.Invoke(() => LocalFileImageConverter.ClearCachedImages());
                             }
                         }
                         catch (Exception ex)
                         {
                             Log.Error(ex);
+                        }
+
+                        // Bulk work never touches the display: the open game gets one reload job instead.
+                        var openGame = games.FirstOrDefault(g => g.Id == plugin.JobRunner.OpenGameId);
+
+                        if (openGame != null)
+                        {
+                            plugin.JobRunner.EnqueueIfOpen(openGame.Id, token => PrepareScreenshotsAsync(openGame, plugin, false, true, token));
                         }
                     }, globalProgressOptions);
                 }
@@ -220,14 +239,7 @@ namespace ScreenshotUtilities
             }
         }
 
-        internal static async Task<bool> DownloadScreenshotsAsync(Game game, ScreenshotUtilities plugin, Guid providerGuid = default)
-        {
-            var groups = new ScreenshotGroups(plugin.GetPluginUserDataPath(), game.Id);
-
-            return await groups.DownloadAllAsync(plugin.Settings.Settings.ThumbnailHeight, new HashSet<Guid> { providerGuid });
-        }
-
-        internal static async Task<bool> GetScreenshotsAsync(Game game, ScreenshotUtilities plugin, bool forceUpdate = false, Guid providerId = default)
+        internal static async Task<bool> GetScreenshotsAsync(Game game, ScreenshotUtilities plugin, bool forceUpdate, Guid providerId, CancellationToken cancellationToken)
         {
             var needsRefresh = false;
 
@@ -283,27 +295,21 @@ namespace ScreenshotUtilities
                     continue;
                 }
 
-                needsRefresh |= await provider.CleanUpAsync(game);
-                needsRefresh |= await provider.GetScreenshotsAsync(game, plugin.Settings.Settings.ProviderSettings[provider.ProviderName].DaysUntilRefresh, forceUpdate);
+                needsRefresh |= await provider.CleanUpAsync(game, cancellationToken);
+                needsRefresh |= await provider.GetScreenshotsAsync(game, plugin.Settings.Settings.ProviderSettings[provider.ProviderName].DaysUntilRefresh, forceUpdate, cancellationToken);
             }
 
             return needsRefresh;
         }
 
-        internal static async Task HandleGameStoppedAsync(ScreenshotUtilities plugin, Game game)
-        {
-            var needsRefresh = false;
-
-            foreach (var provider in plugin.ScreenshotProviders)
+        internal static void HandleGameStopped(ScreenshotUtilities plugin, Game game)
+            => RunForGame(game, plugin, async token =>
             {
-                needsRefresh |= await provider.HandleGameStoppedAsync(game);
-            }
-
-            if (needsRefresh)
-            {
-                PrepareScreenshotsAsync(game, plugin, false);
-            }
-        }
+                foreach (var provider in plugin.ScreenshotProviders)
+                {
+                    await provider.HandleGameStoppedAsync(game, token);
+                }
+            });
 
         internal static void InitializeProviders(ScreenshotUtilities plugin)
         {
@@ -316,6 +322,8 @@ namespace ScreenshotUtilities
 
             plugin.Settings.Settings.ProviderSettings = plugin.Settings.Settings.ProviderSettings ?? new Dictionary<string, ProviderSettings>();
 
+            var skippedAny = false;
+
             foreach (var provider in API.Instance.Addons.Plugins)
             {
                 var type = provider.GetType();
@@ -325,7 +333,24 @@ namespace ScreenshotUtilities
                     continue;
                 }
 
-                var screenshotProvider = new ScreenshotProviderPlugin(provider);
+                ScreenshotProviderPlugin screenshotProvider;
+
+                try
+                {
+                    screenshotProvider = new ScreenshotProviderPlugin(provider);
+
+                    if (string.IsNullOrEmpty(screenshotProvider.ProviderName))
+                    {
+                        throw new InvalidOperationException("ProviderName is null or empty.");
+                    }
+                }
+                catch (Exception ex)
+                {
+                    // One provider with broken metadata must not break the others.
+                    Log.Error(ex, $"Skipping screenshot provider {type.Name}");
+                    skippedAny = true;
+                    continue;
+                }
 
                 plugin.ScreenshotProviders.Add(screenshotProvider);
 
@@ -335,7 +360,11 @@ namespace ScreenshotUtilities
                 }
             }
 
-            plugin.Settings.Settings.ProviderSettings.RemoveAll(x => plugin.ScreenshotProviders.All(p => p.ProviderName != x.Key));
+            // A temporarily broken provider keeps its saved settings.
+            if (!skippedAny)
+            {
+                plugin.Settings.Settings.ProviderSettings.RemoveAll(x => plugin.ScreenshotProviders.All(p => p.ProviderName != x.Key));
+            }
 
             plugin.ProvidersInitialized = true;
         }
@@ -352,10 +381,96 @@ namespace ScreenshotUtilities
             window.ShowDialog();
         }
 
-        internal static async Task PrepareScreenshotsAsync(Game game, ScreenshotUtilities plugin, bool getFromSource = true, bool refreshControl = true)
+        /// <summary>
+        /// Takes each group's sort order from its provider's settings (kept if it has none), then
+        /// sorts by sort order, then name.
+        /// </summary>
+        internal static void SortGroups(ScreenshotGroups groups, IDictionary<string, ProviderSettings> providerSettings)
         {
+            foreach (var group in groups)
+            {
+                if (group.Provider?.Name != null && providerSettings != null
+                    && providerSettings.TryGetValue(group.Provider.Name, out var settings) && settings != null)
+                {
+                    group.SortOrder = settings.SortOrder;
+                }
+            }
+
+            groups.Sort(g => g.Name);
+            groups.Sort(g => g.SortOrder);
+        }
+
+        /// <summary>
+        /// The providers of the groups, one per Id, for the game menu, by their settings' sort order (last
+        /// when they have none), then name.
+        /// </summary>
+        internal static List<ScreenshotProvider> MenuProviders(IEnumerable<ScreenshotGroup> groups, IDictionary<string, ProviderSettings> providerSettings)
+        {
+            if (groups == null)
+            {
+                return new List<ScreenshotProvider>();
+            }
+
+            return groups
+                .Select(g => g.Provider)
+                .Where(p => p != null)
+                .GroupBy(p => p.Id) // each group loaded from disk carries its own provider instance
+                .Select(same => same.FirstOrDefault(p => SortOrderOf(p.Name, providerSettings) != int.MaxValue) ?? same.First()) // a renamed provider leaves groups with its stale name
+                .OrderBy(p => SortOrderOf(p.Name, providerSettings))
+                .ThenBy(p => p.Name)
+                .ToList();
+        }
+
+        private static int SortOrderOf(string providerName, IDictionary<string, ProviderSettings> providerSettings) =>
+            providerName != null && providerSettings != null
+                && providerSettings.TryGetValue(providerName, out var settings) && settings != null
+                ? settings.SortOrder
+                : int.MaxValue;
+
+        /// <summary>
+        /// True when the result would show exactly what is shown: every field the viewer control or
+        /// the Fluent11 strip displays matches, in the same order. A null side or a group without
+        /// provider never matches.
+        /// </summary>
+        internal static bool SameDisplay(ScreenshotGroups shown, ScreenshotGroups result) =>
+            shown != null && result != null && shown.Count == result.Count && shown.Zip(result, SameGroup).All(same => same);
+
+        private static bool SameGroup(ScreenshotGroup shown, ScreenshotGroup result) =>
+            shown.Provider != null && result.Provider != null
+            && shown.Provider.Id == result.Provider.Id
+            && string.Equals(shown.Provider.Name, result.Provider.Name, StringComparison.Ordinal)
+            && string.Equals(shown.Name, result.Name, StringComparison.Ordinal)
+            && shown.ScreenshotCount == result.ScreenshotCount
+            && shown.Screenshots.Zip(result.Screenshots, (a, b) =>
+                string.Equals(a.Path, b.Path, StringComparison.Ordinal)
+                && string.Equals(a.DisplayThumbnail, b.DisplayThumbnail, StringComparison.Ordinal)
+                && string.Equals(a.Name, b.Name, StringComparison.Ordinal)
+                && a.VideoPath == b.VideoPath).All(same => same);
+
+        /// <param name="refreshControl">False for work that must not touch the display (bulk actions).
+        /// Otherwise the groups are shown only if the game is still open (see <see cref="ScreenshotUtilities.ApplyGroups"/>).</param>
+        /// <param name="clearImageCache">Passed on to <see cref="ScreenshotUtilities.ApplyGroups"/>.</param>
+        /// <param name="showSaved">Selection job only: shows the saved screenshots before the refresh,
+        /// and the refreshed result only if it differs from them.</param>
+        internal static async Task PrepareScreenshotsAsync(Game game, ScreenshotUtilities plugin, bool getFromSource, bool refreshControl, CancellationToken cancellationToken, bool clearImageCache = false, bool showSaved = false)
+        {
+            ScreenshotGroups saved = null;
+
             try
             {
+                if (showSaved && refreshControl)
+                {
+                    var savedGroups = new ScreenshotGroups();
+                    savedGroups.CreateGroupsFromFiles(plugin.GetPluginUserDataPath(), game.Id, false);
+
+                    if (savedGroups.ScreenshotCount > 0)
+                    {
+                        SortGroups(savedGroups, plugin.Settings.Settings.ProviderSettings);
+                        plugin.ApplyGroups(game.Id, savedGroups, cancellationToken);
+                        saved = savedGroups;
+                    }
+                }
+
                 if (plugin.Settings.Settings.Debug)
                 {
                     API.Instance.MainView.UIDispatcher.Invoke(() => Log.Debug($"PrepareScreenshots {game.Name}: Getting screenshots"));
@@ -363,7 +478,7 @@ namespace ScreenshotUtilities
 
                 if (getFromSource)
                 {
-                    await GetScreenshotsAsync(game, plugin);
+                    await GetScreenshotsAsync(game, plugin, false, default, cancellationToken);
                 }
 
                 var groups = new ScreenshotGroups();
@@ -376,63 +491,46 @@ namespace ScreenshotUtilities
 
                 if (groups.Count == 0)
                 {
+                    // Still applied, so a Reset or Ignore of the open game empties the display.
+                    if (refreshControl && !SameDisplay(saved, groups))
+                    {
+                        plugin.ApplyGroups(game.Id, groups, cancellationToken, clearImageCache);
+                    }
+
                     return;
                 }
 
-                var providersToDownload = plugin.ScreenshotProviders
-                    .Where(p => plugin.Settings.Settings.ProviderSettings[p.ProviderName].DownloadAutomatically
-                        && plugin.ScreenshotProviders.Any(sp => sp.Id == p.Id && !sp.IsLocalProvider))
-                    .Select(p => p.Id)
-                    .ToHashSet();
+                // Web groups: cache thumbnails, clear legacy downloads, one save per changed group.
+                await groups.CacheThumbnailsAsync(plugin.Settings.Settings.ThumbnailHeight, FileDownloader.Instance(), cancellationToken);
 
-                if (providersToDownload.Count > 0)
+                var localProviderIds = plugin.ScreenshotProviders.Where(p => p.IsLocalProvider).Select(p => p.Id).ToHashSet();
+
+                foreach (var group in groups.Where(g => g.Provider != null && localProviderIds.Contains(g.Provider.Id)))
                 {
-                    if (plugin.Settings.Settings.Debug)
+                    try
                     {
-                        API.Instance.MainView.UIDispatcher.Invoke(() => Log.Debug($"PrepareScreenshots {game.Name}: Downloading"));
-                    }
-
-                    if (((plugin.Settings.Settings.DownloadFilter.Count == 0)
-                        || plugin.Settings.Settings.DownloadFilter.Any(f => f.ExistsInGame(game)))
-                        && !groups.IsEverythingDownloaded)
-                    {
-                        await groups.DownloadAllAsync(plugin.Settings.Settings.ThumbnailHeight, providersToDownload);
-                    }
-                }
-
-                var providersToCreateThumbnails = plugin.ScreenshotProviders
-                    .Where(p => plugin.Settings.Settings.ProviderSettings[p.ProviderName].AlwaysCreateThumbnails && !plugin.Settings.Settings.ProviderSettings[p.ProviderName].DownloadAutomatically)
-                    .Select(p => p.Id)
-                    .ToHashSet();
-
-                if (providersToCreateThumbnails.Count > 0)
-                {
-                    if (plugin.Settings.Settings.Debug)
-                    {
-                        API.Instance.MainView.UIDispatcher.Invoke(() => Log.Debug($"PrepareScreenshots {game.Name}: Creating thumbnails"));
-                    }
-
-                    foreach (var group in groups)
-                    {
-                        if (providersToCreateThumbnails.Contains(group.Provider.Id))
+                        if (await group.RefreshThumbnailsAsync(plugin.Settings.Settings.ThumbnailHeight, false, cancellationToken))
                         {
-                            await group.RefreshThumbnailsAsync(plugin.Settings.Settings.ThumbnailHeight, false, true);
+                            group.Save(cancellationToken);
                         }
                     }
+                    catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                    {
+                        throw;
+                    }
+                    catch (Exception ex)
+                    {
+                        // One failing group must not stop the others.
+                        Log.Error(ex, $"Error building thumbnails for {group.FileName}");
+                    }
                 }
+
+                // Don't clean up files after a cancelled thumbnail run.
+                cancellationToken.ThrowIfCancellationRequested();
 
                 groups.DeleteOrphanedFiles();
 
-                foreach (var group in groups)
-                {
-                    if (plugin.Settings.Settings.ProviderSettings.ContainsKey(group.Provider.Name))
-                    {
-                        group.SortOrder = plugin.Settings.Settings.ProviderSettings[group.Provider.Name].SortOrder;
-                    }
-                }
-
-                groups.Sort(g => g.Name);
-                groups.Sort(g => g.SortOrder);
+                SortGroups(groups, plugin.Settings.Settings.ProviderSettings);
 
                 var updateGame = false;
                 updateGame = SetTags(game, plugin, groups);
@@ -442,93 +540,111 @@ namespace ScreenshotUtilities
                     Log.Debug($"PrepareScreenshots {game.Name}: Setting current groups: {groups?.Count}");
                 }
 
-                API.Instance.MainView.UIDispatcher.Invoke(() =>
+                // The tag update is DB work for this game, so it isn't bound to the display guard.
+                if (updateGame)
                 {
-                    try
-                    {
-                        if (updateGame)
-                        {
-                            API.Instance.Database.Games.Update(game);
-                        }
+                    API.Instance.MainView.UIDispatcher.Invoke(() => API.Instance.Database.Games.Update(game));
+                }
 
-                        if (refreshControl)
-                        {
-                            plugin.Settings.Settings.CurrentScreenshotGroups = groups;
-
-                            if (plugin.Settings.Settings.DisplayViewerControl && groups.ScreenshotCount > 0)
-                            {
-                                plugin.Settings.Settings.IsViewerControlVisible = true;
-                            }
-
-                            plugin.RefreshControls();
-                        }
-                    }
-                    catch (Exception ex)
-                    {
-                        Log.Error(ex, $"Error updating screenshot viewer controls for {game.Name}");
-                    }
-                });
+                // Unchanged since the saved apply: skip it, so the viewer keeps its selection.
+                if (refreshControl && !SameDisplay(saved, groups))
+                {
+                    plugin.ApplyGroups(game.Id, groups, cancellationToken, clearImageCache);
+                }
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
             }
             catch (Exception ex)
             {
                 Log.Error(ex, $"Error preparing screenshots for {game.Name}");
+
+                if (refreshControl)
+                {
+                    // A failure here must not escape the catch, which swallowed errors before.
+                    try
+                    {
+                        plugin.ApplyLoadFailure(game.Id, cancellationToken);
+                    }
+                    catch (Exception applyEx)
+                    {
+                        Log.Error(applyEx, $"Error collapsing the screenshot viewer for {game.Name}");
+                    }
+                }
             }
         }
 
-        internal static async Task<bool> RefreshThumbnailsAsync(Game game, ScreenshotUtilities plugin, Guid providerId = default)
+        internal static async Task<bool> RefreshThumbnailsAsync(Game game, ScreenshotUtilities plugin, Guid providerId, CancellationToken cancellationToken)
         {
-            var groups = new ScreenshotGroups(plugin.GetPluginUserDataPath(), game.Id);
-
-            return await groups.RefreshAllThumbnailsAsync(plugin.Settings.Settings.ThumbnailHeight,
-                providerId,
-                plugin.Settings.Settings.ProviderSettings[plugin.ScreenshotProviders.First(p => p.Id == providerId).ProviderName].AlwaysCreateThumbnails);
-        }
-
-        internal static async Task<bool> ResetScreenshotsAsync(Game game, ScreenshotUtilities plugin, Guid providerId = default, bool refreshScreenshots = true)
-        {
-            if (!ScreenshotHelper.RemoveScreenshots(game, true, providerId))
+            try
             {
+                var groups = new ScreenshotGroups(plugin.GetPluginUserDataPath(), game.Id);
+
+                return await groups.RefreshAllThumbnailsAsync(plugin.Settings.Settings.ThumbnailHeight,
+                    providerId,
+                    FileDownloader.Instance(),
+                    cancellationToken);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                // Logged per game, so a bulk refresh continues with the next one.
+                Log.Error(ex, $"Error refreshing thumbnails for {game.Name}");
                 return false;
             }
-
-            if (refreshScreenshots)
-            {
-                await PrepareScreenshotsAsync(game, plugin, true);
-            }
-
-            return true;
         }
 
-        internal static async Task<bool> SearchScreenshotsAsync(Game game, ScreenshotUtilities plugin, Guid providerId = default)
-        {
-            var needsRefresh = false;
+        internal static bool ResetScreenshots(Game game, Guid providerId = default) => ScreenshotHelper.RemoveScreenshots(game, true, providerId);
 
+        /// <summary>
+        /// Runs the action for the game, then reloads its screenshots. For the open game this is a
+        /// queued job that ends with the display update. Other games run at once without display.
+        /// </summary>
+        internal static void RunForGame(Game game, ScreenshotUtilities plugin, Func<CancellationToken, Task> action, bool clearImageCache = false)
+        {
+            if (!plugin.JobRunner.EnqueueIfOpen(game.Id, async token =>
+                {
+                    await action(token);
+                    await PrepareScreenshotsAsync(game, plugin, true, true, token, clearImageCache);
+                }))
+            {
+                _ = RunDirectAsync(game, plugin, action, clearImageCache);
+            }
+        }
+
+        internal static void SearchScreenshots(Game game, ScreenshotUtilities plugin, Guid providerId = default)
+        {
             if (!plugin.ProvidersInitialized)
             {
                 InitializeProviders(plugin);
             }
 
-            var providers = plugin.ScreenshotProviders.Where(p => p.SupportsScreenshotSearch && (providerId == default || p.Id == providerId)).ToList();
+            // The dialogs run here on the UI thread; the job only gets the chosen identifiers.
+            var searches = plugin.ScreenshotProviders
+                .Where(p => p.SupportsScreenshotSearch && (providerId == default || p.Id == providerId))
+                .Select(p => (Provider: p, Identifier: p.Search(game)))
+                .Where(s => !string.IsNullOrEmpty(s.Identifier))
+                .ToList();
 
-            foreach (var provider in providers)
+            if (searches.Count == 0)
             {
-                provider.Search(game);
+                return;
             }
 
-            foreach (var provider in providers)
+            RunForGame(game, plugin, async token =>
             {
-                needsRefresh |= await provider.GetScreenshotsManualAsync(game, null);
-            }
-
-            if (needsRefresh)
-            {
-                PrepareScreenshotsAsync(game, plugin, false);
-            }
-
-            return needsRefresh;
+                foreach (var (provider, identifier) in searches)
+                {
+                    await provider.GetScreenshotsManualAsync(game, identifier, token);
+                }
+            });
         }
 
-        internal static void SetGameToIgnore(Game game, ScreenshotUtilities plugin, Guid providerId = default, bool refreshCotrols = true)
+        internal static void SetGameToIgnore(Game game, ScreenshotUtilities plugin, Guid providerId, CancellationToken cancellationToken)
         {
             var groups = new ScreenshotGroups(plugin.GetPluginUserDataPath(), game.Id);
 
@@ -537,16 +653,67 @@ namespace ScreenshotUtilities
                 return;
             }
 
-            foreach (var group in groups.Where(g => providerId == default || g.Provider.Id == providerId))
+            foreach (var group in groups.GroupsOfProvider(providerId))
             {
                 group.IgnoreGame = true;
                 group.Screenshots.Clear();
-                group.Save();
+                group.Save(cancellationToken);
             }
+        }
 
-            if (!refreshCotrols)
+        /// <summary>
+        /// Fetches <paramref name="url"/>, writes it to <c>{tempFolder}\{Guid}{ext}</c>, passes that
+        /// file to <paramref name="action"/> and deletes it again. Bytes the viewer can't decode count
+        /// as a failed fetch. A failure is logged and nothing else happens; the temp file is always
+        /// deleted.
+        /// </summary>
+        internal static async Task WithTempFileAsync(string url, FileDownloader downloader, string tempFolder, Action<string> action, CancellationToken cancellationToken)
+        {
+            string path = null;
+
+            try
             {
-                plugin.RefreshControls();
+                var bytes = await downloader.DownloadFileAsync(new Uri(url), cancellationToken);
+                // An error page served with 200 must never replace the game's media.
+                MediaHelper.EnsureDecodable(bytes);
+                Directory.CreateDirectory(tempFolder);
+                path = Path.Combine(tempFolder, $"{Guid.NewGuid()}{FileHelper.GetFileExtensionFromUrl(url)}");
+                File.WriteAllBytes(path, bytes);
+                action(path);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                Log.Error(ex, $"Error using screenshot {url}");
+            }
+            finally
+            {
+                if (path != null)
+                {
+                    FullResImageCache.DeleteFile(path);
+                }
+            }
+        }
+
+        private static async Task RunDirectAsync(Game game, ScreenshotUtilities plugin, Func<CancellationToken, Task> action, bool clearImageCache)
+        {
+            try
+            {
+                await action(CancellationToken.None);
+                await PrepareScreenshotsAsync(game, plugin, true, false, CancellationToken.None);
+
+                // No display update here, so the rebuilt thumbnails' old bitmaps are dropped directly.
+                if (clearImageCache)
+                {
+                    API.Instance.MainView.UIDispatcher.Invoke(() => LocalFileImageConverter.ClearCachedImages());
+                }
+            }
+            catch (Exception ex)
+            {
+                Log.Error(ex, $"Error processing screenshots for {game.Name}");
             }
         }
 
@@ -565,7 +732,7 @@ namespace ScreenshotUtilities
 
                 var tagId = new TypeTag().AddDbObject(tagToSet);
 
-                var group = groups.FirstOrDefault(g => g.Provider.Id == provider.Id);
+                var group = groups.FirstOrDefault(g => g.Provider?.Id == provider.Id);
 
                 if (group == null || group.Screenshots.Count == 0)
                 {

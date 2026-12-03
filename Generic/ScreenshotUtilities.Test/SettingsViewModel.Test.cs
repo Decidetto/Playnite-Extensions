@@ -53,7 +53,35 @@ public class SettingsViewModelTest
         public override ISettings GetSettings(bool firstRunSettings) => settings;
     }
 
+    // Returns a new settings object from every GetSettings call.
+    public class FreshSettingsProvider() : GenericPlugin(null)
+    {
+        public override Guid Id { get; } = Guid.NewGuid();
+        public List<ISettings> Created { get; } = [];
+
+        public override ISettings GetSettings(bool firstRunSettings)
+        {
+            var settings = new FakeSettings();
+            Created.Add(settings);
+            return settings;
+        }
+
+        public UserControl GetProviderSettingsView() => throw new InvalidOperationException("not in tests");
+    }
+
+    public class ThrowingSettingsProvider() : GenericPlugin(null)
+    {
+        public override Guid Id { get; } = Guid.NewGuid();
+
+        public override ISettings GetSettings(bool firstRunSettings) => throw new InvalidOperationException("no settings");
+
+        public UserControl GetProviderSettingsView() => throw new InvalidOperationException("not in tests");
+    }
+
     private static ScreenshotProviderPlugin WithView(ISettings settings) => new(new ViewProvider(settings));
+
+    private static List<KeyValuePair<ScreenshotProviderPlugin, ISettings>> Capture(params ScreenshotProviderPlugin[] providers)
+        => ScreenshotUtilitiesSettingsViewModel.CaptureProviderSettings(providers);
 
     [Fact]
     public void EveryProviderWithAViewGetsTheCall()
@@ -61,7 +89,7 @@ public class SettingsViewModelTest
         var first = new FakeSettings();
         var second = new FakeSettings();
 
-        ScreenshotUtilitiesSettingsViewModel.ForEachProviderSettings([WithView(first), WithView(second)], s => s.EndEdit(), "EndEdit");
+        ScreenshotUtilitiesSettingsViewModel.ForEachProviderSettings(Capture(WithView(first), WithView(second)), s => s.EndEdit(), "EndEdit");
 
         Assert.Equal(["EndEdit"], first.Calls);
         Assert.Equal(["EndEdit"], second.Calls);
@@ -73,34 +101,53 @@ public class SettingsViewModelTest
         var throwing = new FakeSettings(throws: true);
         var other = new FakeSettings();
 
-        ScreenshotUtilitiesSettingsViewModel.ForEachProviderSettings([WithView(throwing), WithView(other)], s => s.BeginEdit(), "BeginEdit");
+        ScreenshotUtilitiesSettingsViewModel.ForEachProviderSettings(Capture(WithView(throwing), WithView(other)), s => s.BeginEdit(), "BeginEdit");
 
         Assert.Equal(["BeginEdit"], throwing.Calls);
         Assert.Equal(["BeginEdit"], other.Calls);
     }
 
     [Fact]
-    public void AProviderWithoutAViewIsNotCalled()
+    public void AProviderWithoutAViewIsNotCaptured()
     {
-        var settings = new FakeSettings();
-        var provider = new ScreenshotProviderPlugin(new NoViewProvider(settings));
-
-        ScreenshotUtilitiesSettingsViewModel.ForEachProviderSettings([provider], s => s.CancelEdit(), "CancelEdit");
+        var provider = new ScreenshotProviderPlugin(new NoViewProvider(new FakeSettings()));
 
         Assert.False(provider.HasSettingsView);
-        Assert.Empty(settings.Calls);
+        Assert.Empty(Capture(provider));
     }
 
     [Fact]
-    public void AProviderWithAViewButNoSettingsIsSkipped()
+    public void AProviderWithAViewButNoSettingsIsNotCaptured()
     {
         var provider = WithView(null);
-        var called = false;
-
-        ScreenshotUtilitiesSettingsViewModel.ForEachProviderSettings([provider], _ => called = true, "EndEdit");
 
         Assert.True(provider.HasSettingsView);
-        Assert.False(called);
+        Assert.Empty(Capture(provider));
+    }
+
+    [Fact]
+    public void AProviderWhoseSettingsThrowIsSkippedAndTheOthersAreCaptured()
+    {
+        var other = new FakeSettings();
+
+        var captured = Capture(new ScreenshotProviderPlugin(new ThrowingSettingsProvider()), WithView(other));
+
+        Assert.Same(other, Assert.Single(captured).Value);
+    }
+
+    [Fact]
+    public void EveryEditCallReachesTheSettingsCapturedOnce()
+    {
+        var plugin = new FreshSettingsProvider();
+        var captured = Capture(new ScreenshotProviderPlugin(plugin));
+
+        ScreenshotUtilitiesSettingsViewModel.ForEachProviderSettings(captured, s => s.BeginEdit(), "BeginEdit");
+        ScreenshotUtilitiesSettingsViewModel.ForEachProviderSettings(captured, s => s.CancelEdit(), "CancelEdit");
+        ScreenshotUtilitiesSettingsViewModel.VerifyProviderSettings(captured, []);
+        ScreenshotUtilitiesSettingsViewModel.ForEachProviderSettings(captured, s => s.EndEdit(), "EndEdit");
+
+        var settings = (FakeSettings)Assert.Single(plugin.Created);
+        Assert.Equal(["BeginEdit", "CancelEdit", "VerifySettings", "EndEdit"], settings.Calls);
     }
 
     [Fact]
@@ -109,7 +156,7 @@ public class SettingsViewModelTest
         var errors = new List<string>();
 
         var valid = ScreenshotUtilitiesSettingsViewModel.VerifyProviderSettings(
-            [WithView(new FakeSettings()), WithView(new FakeSettings(false, false, "a")), WithView(new FakeSettings(false, false, "b"))], errors);
+            Capture(WithView(new FakeSettings()), WithView(new FakeSettings(false, false, "a")), WithView(new FakeSettings(false, false, "b"))), errors);
 
         Assert.False(valid);
         Assert.Equal(["a", "b"], errors);
@@ -121,7 +168,7 @@ public class SettingsViewModelTest
         var errors = new List<string>();
         var after = new FakeSettings();
 
-        var valid = ScreenshotUtilitiesSettingsViewModel.VerifyProviderSettings([WithView(new FakeSettings(throws: true)), WithView(after)], errors);
+        var valid = ScreenshotUtilitiesSettingsViewModel.VerifyProviderSettings(Capture(WithView(new FakeSettings(throws: true)), WithView(after)), errors);
 
         Assert.True(valid);
         Assert.Empty(errors);

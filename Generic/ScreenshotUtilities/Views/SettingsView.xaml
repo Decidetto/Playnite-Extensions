@@ -152,7 +152,7 @@
                                 </DockPanel>
                             </c:SettingsOption>
 
-                            <ContentControl Content="{Binding ProviderSettingsView}"
+                            <ContentControl Content="{Binding DataContext.SelectedProviderSettingsView, ElementName=LbProviderSettings}"
                                             Focusable="False" />
                         </StackPanel>
                     </DockPanel>

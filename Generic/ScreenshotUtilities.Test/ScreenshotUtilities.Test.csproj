@@ -27,6 +27,10 @@
     </PackageReference>
   </ItemGroup>
   <ItemGroup>
+    <Compile Include="..\ScreenshotUtilitiesIGDBProvider\Igdb*.cs" Link="IGDB\%(Filename)%(Extension)" />
+    <Compile Include="..\..\KNARZhelper\KNARZhelper\MetadataCommon\MetadataHelper.cs" Link="IGDB\MetadataHelper.cs" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="..\ScreenshotUtilities\ScreenshotUtilities.csproj" />
   </ItemGroup>
 </Project>

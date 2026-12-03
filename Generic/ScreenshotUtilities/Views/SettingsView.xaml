@@ -151,6 +151,9 @@
                                              MinWidth="100" />
                                 </DockPanel>
                             </c:SettingsOption>
+
+                            <ContentControl Content="{Binding ProviderSettingsView}"
+                                            Focusable="False" />
                         </StackPanel>
                     </DockPanel>
                 </DockPanel>

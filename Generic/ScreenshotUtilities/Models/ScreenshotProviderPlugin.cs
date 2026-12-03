@@ -11,6 +11,7 @@ using System.Reflection;
 using System.Runtime.ExceptionServices;
 using System.Threading;
 using System.Threading.Tasks;
+using System.Windows.Controls;
 
 namespace ScreenshotUtilities.Models
 {
@@ -21,6 +22,7 @@ namespace ScreenshotUtilities.Models
         private readonly bool _getScreenshotsTakesToken;
         private readonly bool _handleGameStoppedTakesToken;
         private readonly MethodInfo _methodInfoCleanUpAsync = null;
+        private readonly MethodInfo _methodInfoGetProviderSettingsView = null;
         private readonly MethodInfo _methodInfoGetScreenshotsAsync = null;
         private readonly MethodInfo _methodInfoGetScreenshotSearchResults = null;
         private readonly MethodInfo _methodInfoGetScreenshotsManualAsync = null;
@@ -43,6 +45,10 @@ namespace ScreenshotUtilities.Models
             _methodInfoGetScreenshotSearchResults = type.GetMethod("GetScreenshotSearchResult");
             _methodInfoGetScreenshotsManualAsync = type.GetMethod("GetScreenshotsManualAsync");
             _methodInfoHandleGameStoppedAsync = type.GetMethod("HandleGameStoppedAsync");
+
+            // Optional: providers whose settings are shown on the Screenshot Utilities settings page.
+            var methodInfoSettingsView = type.GetMethod("GetProviderSettingsView", Type.EmptyTypes);
+            _methodInfoGetProviderSettingsView = typeof(UserControl).IsAssignableFrom(methodInfoSettingsView?.ReturnType) ? methodInfoSettingsView : null;
 
             _cleanUpTakesToken = TakesToken(_methodInfoCleanUpAsync);
             _getScreenshotsTakesToken = TakesToken(_methodInfoGetScreenshotsAsync);
@@ -71,6 +77,7 @@ namespace ScreenshotUtilities.Models
             }
         }
 
+        public bool HasSettingsView => _methodInfoGetProviderSettingsView != null;
         public Guid Id => _plugin.Id;
         public bool IsLocalProvider { get; set; } = false;
         public string ProviderName { get; set; } = null;
@@ -116,6 +123,14 @@ namespace ScreenshotUtilities.Models
 
             return await Invoke(_methodInfoGetScreenshotsManualAsync, _getScreenshotsManualTakesToken, cancellationToken, game, gameIdentifier);
         }
+
+        /// <returns>The provider's own settings view model, or null.</returns>
+        public ISettings GetProviderSettings() => HasSettingsView ? _plugin.GetSettings(false) : null;
+
+        /// <returns>The provider's settings view for the Screenshot Utilities settings page, or null.</returns>
+        public UserControl GetProviderSettingsView() => HasSettingsView
+            ? Unwrap(() => (UserControl)_methodInfoGetProviderSettingsView.Invoke(_plugin, null))
+            : null;
 
         public List<GenericItemOption> GetSearchResults(string searchTerm)
         {

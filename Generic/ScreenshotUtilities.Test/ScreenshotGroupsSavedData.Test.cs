@@ -201,6 +201,17 @@ public class ScreenshotGroupsSavedDataTest : IDisposable
     }
 
     [Fact]
+    public void LoadingAGameWithoutSavedDataDoesNotCreateItsFolder()
+    {
+        var groups = new ScreenshotGroups();
+
+        groups.CreateGroupsFromFiles(_basePath, _gameId, false);
+
+        Assert.Empty(groups);
+        Assert.False(Directory.Exists(_gameFolder));
+    }
+
+    [Fact]
     public void LoadingSkipsGroupsWithoutProviderOrProviderNameAndKeepsTheOthers()
     {
         var valid = WriteJson("valid.json", "a");

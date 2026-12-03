@@ -7,6 +7,7 @@ using Playnite.SDK.Data;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Linq;
+using System.Windows.Controls;
 
 namespace ScreenshotUtilities.Models
 {
@@ -22,6 +23,7 @@ namespace ScreenshotUtilities.Models
         private int _daysUntilRefresh = 5;
         private ScreenshotFetchMode _fetchMode = ScreenshotFetchMode.Always;
         private int _priority = 1;
+        private UserControl _providerSettingsView;
         private int _sortOrder = 1;
         private string _tagWhenHavingScreenshots = string.Empty;
 
@@ -73,6 +75,16 @@ namespace ScreenshotUtilities.Models
 
         [DontSerialize]
         public string ProviderIcon => IsLocal ? "\xf103" : "\xf102";
+
+        /// <summary>
+        /// The provider's own settings view, created when the settings page opens; null if it has none.
+        /// </summary>
+        [DontSerialize]
+        public UserControl ProviderSettingsView
+        {
+            get => _providerSettingsView;
+            set => SetValue(ref _providerSettingsView, value);
+        }
 
         [DontSerialize]
         public ScreenshotFetchModesWithCaptions ScreenshotFetchModesWithCaptions { get; } = new ScreenshotFetchModesWithCaptions();
